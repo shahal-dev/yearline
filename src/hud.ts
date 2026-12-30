@@ -1,5 +1,5 @@
 import type { Map as GL } from 'maplibre-gl';
-import { LINK, NAME } from './brand.ts';
+import { AUTHOR, LINK, NAME } from './brand.ts';
 import { clamp, smooth } from './geo.ts';
 import { along, MODES, MONTHS, showsVehicle, totals, type Film, type Totals } from './film.ts';
 import { drawVehicle } from './vehicles.ts';
@@ -98,8 +98,8 @@ export function drawHud(c: CanvasRenderingContext2D, w: number, h: number, film:
   }
   if (clean) { // one quiet line: the app on the left, imagery on the right, stacked when narrow
     const map = 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), modified Copernicus Sentinel data. © OpenStreetMap contributors';
-    c.globalAlpha = 0.85; c.fillStyle = '#fff'; font(8, 450); const wm = c.measureText(map).width; font(11, 650); const wn = c.measureText(NAME).width; font(11, 450); const wl = c.measureText(LINK).width, stack = wn + wl + wm + 36 * s > w - 2 * pad, y = h - (stack ? 13 : 7) * s;
-    font(11, 650); c.fillText(NAME, pad, y); font(11, 450); c.fillText(LINK, pad + wn + 7 * s, y);
+    c.globalAlpha = 0.85; c.fillStyle = '#fff'; font(8, 450); const wm = c.measureText(map).width; font(11, 650); const wn = c.measureText(NAME).width; font(11, 450); const tail = `by ${AUTHOR}   ${LINK}`, wl = c.measureText(tail).width, stack = wn + wl + wm + 36 * s > w - 2 * pad, y = h - (stack ? 13 : 7) * s;
+    font(11, 650); c.fillText(NAME, pad, y); font(11, 450); c.fillText(tail, pad + wn + 4 * s, y);
     c.globalAlpha = 0.66; font(8, 450); c.textAlign = stack ? 'left' : 'right'; c.fillText(map, stack ? pad : w - pad, h - (stack ? 3.5 : 7) * s, w - 2 * pad); c.textAlign = 'left';
   }
   c.globalAlpha = 1;

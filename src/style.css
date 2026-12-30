@@ -16,6 +16,7 @@ h2 { font-weight: 350; font-size: 1.7rem; line-height: 1.2; }
 #start { align-content: safe center; }
 .lead { font-size: 1.22rem; line-height: 1.42; max-width: 22em; }
 .fine, small { font-size: .86rem; color: #bfd0d8; }
+.by { font-size: .95rem; } .by a { color: #fff; font-weight: 550; text-underline-offset: 3px; display: inline-block; padding: 6px 0; }
 .row, .chips { display: flex; flex-wrap: wrap; gap: 10px; }
 .btn, nav button, nav select { font: inherit; font-weight: 550; color: #fff; background: transparent; border: 1px solid var(--line); border-radius: 5px; padding: 11px 16px 9px; min-height: 46px; cursor: pointer; }
 .btn:hover, nav button:hover { border-color: #fff; }

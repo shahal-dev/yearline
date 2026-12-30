@@ -2,6 +2,7 @@
   "name": "yearline",
   "private": true,
   "version": "0.1.0",
+  "author": "Md. Shahadat Hossain Shahal (https://github.com/shahal-dev)",
   "type": "module",
   "scripts": {
     "dev": "vite",

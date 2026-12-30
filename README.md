@@ -2,6 +2,8 @@
 
 Turns a year of Google Timeline into a short film over Sentinel-2 satellite imagery. There is no server and no account: the file is read in the browser.
 
+Made by [Md. Shahadat Hossain Shahal](https://github.com/shahal-dev). Live at https://myyearline.vercel.app
+
 ## Run it
 
     npm install
