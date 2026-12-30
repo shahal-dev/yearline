@@ -21,8 +21,8 @@ let clear = 1, saving = false, t = 0, playing = false, last = 0, by: ColorBy = 0
 
 $('credit').textContent = CREDIT; $('credit').dataset.short = 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), © OpenStreetMap contributors'; $('again').innerHTML = ICON.again;
 
-function show(id: 'start' | 'setup' | 'names' | 'work' | null) {
-  for (const s of ['start', 'setup', 'names', 'work']) $(s).hidden = s !== id;
+function show(id: 'start' | 'setup' | 'names' | 'work' | 'ready' | null) {
+  for (const s of ['start', 'setup', 'names', 'work', 'ready']) $(s).hidden = s !== id;
   $('howto').hidden = id !== 'start' && id !== 'setup'; $('controls').hidden = scrub.hidden = id !== null; $('list').hidden = true; $('listbtn').setAttribute('aria-expanded', 'false');
   document.body.classList.toggle('home', id !== null);
 }
@@ -144,7 +144,7 @@ function fillList() {
 $('listbtn').onclick = () => { const h = ($('list').hidden = !$('list').hidden); $('listbtn').setAttribute('aria-expanded', String(!h)); wake(); };
 const toggle = () => { if (film && t >= film.dur) t = 0; setPlaying(!playing); };
 $('play').onclick = toggle; $('again').onclick = () => { t = 0; setPlaying(true); };
-$('stage').addEventListener('click', (e) => { if (e.target !== scrub && !ambient && $('start').hidden && $('setup').hidden && $('names').hidden && $('work').hidden) toggle(); });
+$('stage').addEventListener('click', (e) => { if (e.target !== scrub && !ambient && $('start').hidden && $('setup').hidden && $('names').hidden && $('work').hidden && $('ready').hidden) toggle(); });
 $('color').onchange = (e) => { by = +(e.target as HTMLSelectElement).value as ColorBy; view.setColor(by); };
 scrub.oninput = () => { if (film) { t = film.timeOfDate(Date.UTC(yearNo, 0, 1) + +scrub.value * 864e5); wake(); } };
 $('close').onclick = () => { setPlaying(false); show(isSample ? 'start' : 'setup'); };
@@ -154,6 +154,19 @@ addEventListener('keydown', (e) => {
   if (e.key === ' ') { e.preventDefault(); toggle(); } if (e.key === 'ArrowRight') t = Math.min(film.dur, t + 2); if (e.key === 'ArrowLeft') t = Math.max(0, t - 2);
 });
 
+// Phones block downloads that start by themselves after a long wait, so the finished video waits here for a tap
+let debugRange: [number, number] | undefined, readyUrl = '';
+function showReady({ blob, ext }: { blob: Blob; ext: string }) {
+  URL.revokeObjectURL(readyUrl); readyUrl = URL.createObjectURL(blob);
+  const name = `yearline-${yearNo}.${ext}`, file = new File([blob], name, { type: blob.type }), link = $<HTMLAnchorElement>('keep'), film = $<HTMLVideoElement>('preview');
+  film.src = readyUrl; link.href = readyUrl; link.download = name; link.textContent = 'Save to this device';
+  $('readynote').textContent = `${name}, ${blob.size < 1e6 ? '1' : Math.round(blob.size / 1e6)} MB`; $('keephelp').textContent = 'It isn’t saved yet. If you leave this page without saving, you’ll need to render it again.';
+  $('share').hidden = !navigator.canShare?.({ files: [file] });
+  $('share').onclick = () => navigator.share({ files: [file] }).catch((e) => { if (e.name !== 'AbortError') $('keephelp').textContent = 'Sharing didn’t work here. Save the video, then share it from your gallery.'; });
+  link.onclick = () => { link.textContent = 'Save again'; $('keephelp').textContent = 'Saving to your downloads folder. On a phone, look in Files or your gallery.'; };
+  show('ready'); $('ready').scrollTop = 0;
+}
+$('readyback').onclick = () => { $<HTMLVideoElement>('preview').pause(); show(null); };
 $('shapes').innerHTML = Object.entries(SHAPES).map(([k, s], i) => `<label><input type="radio" name="shape" value="${k}" ${i ? '' : 'checked'}><span>${s.name}</span></label>`).join('');
 // Music: four built-in songs or a file of your own, with a listen button for each
 let own: AudioBuffer | null = null, ownUrl = '', heard = ''; const player = new Audio();
@@ -196,18 +209,20 @@ $('savebox').addEventListener('close', async () => {
   const shape = document.querySelector<HTMLInputElement>('input[name=shape]:checked')!.value as keyof typeof SHAPES;
   const pick = document.querySelector<HTMLInputElement>('input[name=song]:checked')!.value;
   abort = new AbortController(); $('worktitle').textContent = 'Saving your video'; $('skip').textContent = 'Cancel'; $('skip').hidden = false; $('bar').setAttribute('value', '0'); $('worknote').textContent = 'Loading the map'; show('work');
-  const t0 = Date.now(); let note = ''; saving = true;
+  const t0 = Date.now(); let note = '', finished: { blob: Blob; ext: string } | null = null;
+  // a phone that goes to sleep stops rendering
+  const awake = await navigator.wakeLock?.request('screen').catch(() => null); saving = true;
   try {
     let song: AudioBuffer | null = null;
     if (pick !== 'none') { try { song = pick === 'own' ? own : await decode(await (await fetch(trackUrl(pick))).arrayBuffer()); } catch { throw new Error('music'); } }
-    const r = await saveVideo(film, length, by, shape, (f) => { $<HTMLProgressElement>('bar').value = f; const left = ((Date.now() - t0) / f) * (1 - f) / 60e3; $('worknote').textContent = f > 0.03 ? `${Math.round(f * 100)}%, about ${Math.max(1, Math.ceil(left))} min left` : 'Starting'; }, abort.signal, 30, undefined, song, document.querySelector<HTMLInputElement>('input[name=file][value=small]')!.checked);
-    if (r) { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = `yearline-${yearNo}.${r.ext}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); }
+    const r = await saveVideo(film, length, by, shape, (f) => { $<HTMLProgressElement>('bar').value = f; const left = ((Date.now() - t0) / f) * (1 - f) / 60e3; $('worknote').textContent = f > 0.03 ? `${Math.round(f * 100)}%, about ${Math.max(1, Math.ceil(left))} min left` : 'Starting'; }, abort.signal, 30, debugRange, song, document.querySelector<HTMLInputElement>('input[name=file][value=small]')!.checked);
+    if (r) finished = r;
   } catch (x) { note = (x as Error).message === 'music' ? 'The music didn’t load. Check your connection, or save without music.' : (x as Error).message === 'no-encoder' ? 'This browser can’t make video files. Open Yearline in a current version of Chrome, Edge or Safari.' : 'The video stopped before it finished. Close other heavy tabs and try again.'; console.error(x); }
-  abort = null; saving = false; if (note) { $('worktitle').textContent = 'Video not saved'; $('worknote').textContent = note; $('bar').setAttribute('value', '0'); $('skip').textContent = 'Back to the film'; $('skip').onclick = () => { $('skip').onclick = () => abort?.abort(); show(null); }; } else show(null);
+  abort = null; saving = false; void awake?.release(); if (finished) return showReady(finished); if (note) { $('worktitle').textContent = 'Video not saved'; $('worknote').textContent = note; $('bar').setAttribute('value', '0'); $('skip').textContent = 'Back to the film'; $('skip').onclick = () => { $('skip').onclick = () => abort?.abort(); show(null); }; } else show(null);
 });
 
 // Behind the start screen: the sample year, finished
 size(); show('start'); requestAnimationFrame(frame);
 sampleData.then(async (tl) => { if (year) return; yearNo = years(tl)[0].year; const y = findJourneys(pickYear(tl, yearNo)); if (year) return; const f = makeFilm(y, yearNo, box(), 60); await view.setFilm(f); if (!year) { film = f; t = f.dur - 0.5; } });
 void document.fonts.load('600 20px "Overpass Variable"');
-if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { yl: { get film() { return film; }, get t() { return t; }, set t(v: number) { t = v; }, view, saveVideo, setPlaying, pause: (v: boolean) => (saving = v) } });
+if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { yl: { get film() { return film; }, get t() { return t; }, set t(v: number) { t = v; }, view, saveVideo, setPlaying, pause: (v: boolean) => (saving = v), cut: (r?: [number, number]) => (debugRange = r) } });
