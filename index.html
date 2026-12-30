@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#061721">
+  <title>Yearline</title>
+  <meta name="description" content="Turn a year of Google Timeline into a short film over Sentinel-2 satellite imagery. Your history is read in your browser.">
+  <link rel="icon" href="/icon.svg">
+</head>
+<body>
+  <main id="stage" tabindex="-1"><div id="map"></div><canvas id="hud" aria-hidden="true"></canvas><input id="scrub" type="range" min="0" max="365" step="1" value="0" aria-label="Date" hidden></main>
+  <section id="start" class="sheet">
+    <h1>Yearline</h1>
+    <p class="lead">Every road you took this year, drawn as one line across the satellite map.</p>
+    <div class="row"><label class="btn main" for="file">Choose Timeline file</label><input id="file" type="file" accept=".json,application/json" multiple><button class="btn" id="sample">Watch a sample year</button></div>
+    <p id="error" role="alert" hidden></p>
+    <details><summary>Get the file from your phone</summary>
+      <p><b>Android.</b> Open Settings, then Location, Location services, Timeline, and tap Export Timeline data.</p>
+      <p><b>iPhone.</b> Open Google Maps, tap your picture, then Settings, Personal content, and tap Export Timeline data.</p>
+      <p>Send the file to this device, or open this page on your phone. Older Google Takeout files work too.</p>
+    </details>
+    <p class="fine">The file is read in this browser and never uploaded. Map tiles for the places you visited are requested from EOX and OpenFreeMap.</p>
+  </section>
+  <section id="setup" class="sheet" hidden>
+    <h2>Your film</h2>
+    <fieldset><legend>Year</legend><div id="years" class="chips"></div></fieldset>
+    <fieldset><legend>Length</legend><div class="chips" id="lengths"></div></fieldset>
+    <label class="check"><input id="trace" type="checkbox"><span><b>Trace the exact roads</b><small id="tracenote"></small></span></label>
+    <div class="row"><button class="btn main" id="make">Make the film</button><button class="btn" id="back">Choose another file</button></div>
+  </section>
+  <section id="work" class="sheet" hidden aria-live="polite"><h2 id="worktitle"></h2><progress id="bar" max="1" value="0"></progress><p id="worknote"></p><button class="btn" id="skip"></button></section>
+  <nav id="controls" hidden>
+    <button id="play" aria-label="Pause"></button><button id="again" aria-label="Start again"></button>
+    <label><span class="sr">Colour lines by</span><select id="color"><option value="0">Colour by month</option><option value="1">Colour by transport</option><option value="2">Colour by journey</option></select></label>
+    <button id="listbtn" aria-expanded="false">Journeys</button><button id="save">Save video</button><button id="close">New film</button>
+  </nav>
+  <aside id="list" class="sheet" hidden></aside>
+  <dialog id="savebox"><form method="dialog"><h2>Save video</h2><div id="shapes" class="stack"></div><p class="fine">Each frame is rendered in full, so this takes longer than the film itself. Keep this tab open.</p><div class="row"><button class="btn main" value="go">Save video</button><button class="btn" value="">Cancel</button></div></form></dialog>
+  <footer id="credit"></footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

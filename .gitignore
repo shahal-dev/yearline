@@ -1,0 +1,11 @@
+node_modules
+dist
+.DS_Store
+.vercel
+.env*
+
+# Never commit your own location history
+Timeline*.json
+location-history*.json
+Records.json
+Takeout*
