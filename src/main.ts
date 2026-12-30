@@ -198,6 +198,7 @@ phone(/iPhone|iPad/.test(navigator.userAgent) ? 'iphone' : 'android');
 guide.addEventListener('change', (e) => phone((e.target as HTMLInputElement).value));
 $('howto').onclick = () => guide.showModal(); $('guideclose').onclick = () => guide.close();
 $('guidepick').onclick = () => { guide.close(); $('file').click(); };
+guide.addEventListener('close', () => $<HTMLVideoElement>('lesson').pause());
 guide.addEventListener('click', (e) => { if (e.target === guide) guide.close(); });
 
 $('filetype').addEventListener('change', () => ($('filenote').hidden = !document.querySelector<HTMLInputElement>('input[name=file][value=small]')!.checked));

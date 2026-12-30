@@ -88,15 +88,15 @@ export function drawHud(c: C, w: number, h: number, film: Film, t: number, map: 
   }
   if (mid > 0 && beat.kind !== 'open' && beat.kind !== 'end') {
     const fade = smooth(beat.t0 - 0.4, beat.t0, t), same = film.beats[film.beats.indexOf(beat) - 1]?.title === beat.title;
-    c.globalAlpha = mid * (same ? 1 : fade);
+    c.globalAlpha = clamp(1 - end * 2.2, 0, 1) * (1 - open) * (same ? 1 : fade);
     const mine = film.items.filter((i) => (beat.journey ? i.beat.journey === beat.journey : i.beat === beat)), d = mine.reduce((n, i) => n + i.leg.km * film.head(i, t), 0);
     if (!captions.has(beat)) captions.set(beat, caption(beat));
     line(beat.title, w / 2, cap - 51 * k, 28 * k, 700);
     c.fillStyle = mine[0]?.color[by] ?? '#fff'; line(`+${num(d)} km`, w / 2, cap - 23 * k, 25 * k, 700);
     c.fillStyle = '#fff'; line(captions.get(beat)!, w / 2, cap, 15.5 * k, 500);
   }
-  if (end > 0) {
-    c.globalAlpha = end;
+  if (end > 0.5) { // only once the last caption has gone
+    c.globalAlpha = (end - 0.5) * 2;
     const stats: [number, string][] = [[total.journeys, plural(total.journeys, 'journey', 'journeys')], ...(total.flights ? ([[total.flights, plural(total.flights, 'flight', 'flights')]] as [number, string][]) : []), ...(total.places ? ([[total.places, plural(total.places, 'place', 'places')]] as [number, string][]) : [])];
     const col = Math.min((w - 2 * pad) / stats.length, 150 * k);
     if (total.journeys) stats.forEach(([n, label], i) => { const x = w / 2 + (i - (stats.length - 1) / 2) * col; line(num(n), x, cap - 67 * k, 46 * k, 700); line(label, x, cap - 46 * k, 18 * k, 600); });
