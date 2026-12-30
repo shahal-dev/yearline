@@ -1,9 +1,10 @@
 import { greatCircle, km, near, pathKm, simplify, type LngLat } from './geo.ts';
 
 export type Mode = 'road' | 'rail' | 'air' | 'foot' | 'cycle' | 'water' | 'gap';
+export type Ride = 'plane' | 'train' | 'bus' | 'car' | 'motorcycle' | 'bike' | 'boat' | 'walk' | 'none';
 export interface Leg {
   id: number; start: number; end: number; // local wall-clock ms, read with UTC getters
-  mode: Mode; pts: LngLat[]; km: number; traced?: boolean;
+  mode: Mode; ride: Ride; pts: LngLat[]; km: number; traced?: boolean;
 }
 export interface Visit { start: number; end: number; at: LngLat; home: boolean }
 export interface Timeline { legs: Leg[]; visits: Visit[] }
@@ -37,6 +38,12 @@ function e7(lat: any, lng: any): LngLat | undefined {
   // Takeout sometimes stores negative values as unsigned 32-bit
   const f = (n: number, lim: number) => (n > lim * 1e7 ? n - 2 ** 32 : n) / 1e7;
   return [f(+lng, 180), f(+lat, 90)];
+}
+/** The vehicle to draw. Google's guess is used where it gives one; an unlabelled drive is a car. */
+export function rideOf(type: string, mode: Mode): Ride {
+  const t = type.toUpperCase();
+  if (mode === 'road') return /BUS/.test(t) ? 'bus' : /MOTORCYC/.test(t) ? 'motorcycle' : 'car';
+  return ({ air: 'plane', rail: 'train', foot: 'walk', cycle: 'bike', water: 'boat', gap: 'none' } as const)[mode];
 }
 function modeOf(type: string, dist: number, ms: number): Mode {
   const t = type.toUpperCase().replace(/[^A-Z]/g, '_');
@@ -121,7 +128,7 @@ export function build(raw: Raw): Timeline {
     if (pts.length < 2 || len < 0.15) return;
     // Google's own distance follows the road between sparse fixes, so prefer it when it is plausible
     const dist = given && given > len * 0.9 && given < len * 1.9 ? given : len;
-    legs.push({ id: 0, start: t0, end: t1, mode, pts: simplify(pts, 8), km: dist });
+    legs.push({ id: 0, start: t0, end: t1, mode, ride: rideOf(type, mode), pts: simplify(pts, 8), km: dist });
   };
   let covered = -Infinity;
   for (const a of acts) {
@@ -181,7 +188,7 @@ export function pickYear(tl: Timeline, year: number): Timeline {
     const pts = l.pts.map(([x, y]) => [(ref = near(x, ref)), y] as LngLat);
     if (prev && end && km(end, pts[0]) > 3) {
       const d = km(end, pts[0]);
-      legs.push({ id: 0, start: prev.end, end: Math.max(prev.end, l.start), mode: 'gap', pts: d > 300 ? greatCircle(end, pts[0]) : [end, pts[0]], km: 0 });
+      legs.push({ id: 0, start: prev.end, end: Math.max(prev.end, l.start), mode: 'gap', ride: 'none', pts: d > 300 ? greatCircle(end, pts[0]) : [end, pts[0]], km: 0 });
     }
     legs.push({ ...l, pts });
   }

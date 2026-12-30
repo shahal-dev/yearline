@@ -1,6 +1,8 @@
 import type { Map as GL } from 'maplibre-gl';
-import { clamp, km, smooth } from './geo.ts';
-import { MODES, MONTHS, totals, type Film, type Totals } from './film.ts';
+import { LINK, NAME } from './brand.ts';
+import { clamp, smooth } from './geo.ts';
+import { along, MODES, MONTHS, showsVehicle, totals, type Film, type Totals } from './film.ts';
+import { drawVehicle } from './vehicles.ts';
 import type { ColorBy } from './mapview.ts';
 
 const FONT = '"Overpass Variable", Overpass, sans-serif';
@@ -24,6 +26,15 @@ export function drawHud(c: CanvasRenderingContext2D, w: number, h: number, film:
     c.globalAlpha = open * smooth(0, 0.5, t); c.fillStyle = '#fff'; c.textAlign = 'center';
     font(150, 250); c.fillText(String(film.yearNo), w / 2, h / 2 + 34 * s); font(19, 450); c.fillText(`Everywhere I went, from ${film.year.homeName} and back`, w / 2, h / 2 + 74 * s, w - pad * 2);
     c.textAlign = 'left'; c.globalAlpha = 1;
+  }
+
+  // Vehicles ride at the tip of the line, turned the way it runs on screen
+  for (const i of film.items) {
+    if (i.t0 >= t || i.t1 <= t || !showsVehicle(i)) continue;
+    const d = film.head(i, t) * i.len, at = along(i.leg.pts, i.cum, d), perPx = (40075 * Math.cos((at[1] * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
+    const a = map.project(along(i.leg.pts, i.cum, Math.max(0, d - perPx * 14 * s))), b = map.project(along(i.leg.pts, i.cum, Math.min(i.len, d + perPx * 8 * s))), p = map.project(at);
+    const grow = smooth(i.t0, i.t0 + 0.25, t) * (1 - smooth(i.t1 - 0.2, i.t1, t));
+    drawVehicle(c, i.leg.ride, p.x, p.y, Math.atan2(b.x - a.x, a.y - b.y), (i.leg.ride === 'plane' ? 46 : 31) * s * (0.4 + 0.6 * grow), i.color[by]);
   }
 
   // Place signs, one per stop
@@ -85,7 +96,12 @@ export function drawHud(c: CanvasRenderingContext2D, w: number, h: number, film:
     for (const m of [...total.modes].reverse()) { c.fillStyle = '#fff'; c.fillText(MODES[m.mode].name, w - pad - 16 * s, yy); c.fillStyle = MODES[m.mode].color; c.fillRect(w - pad - 10 * s, yy - 9 * s, 10 * s, 10 * s); yy -= 19 * s; }
     c.textAlign = 'left';
   }
-  if (clean) { c.globalAlpha = 0.72; c.fillStyle = '#fff'; font(8.5, 450); c.textAlign = 'right'; c.fillText('Sentinel-2 cloudless 2024 by EOX (s2maps.eu), modified Copernicus Sentinel data. © OpenStreetMap contributors', w - pad, h - 8 * s, w - 2 * pad); }
+  if (clean) { // one quiet line: the app on the left, imagery on the right, stacked when narrow
+    const map = 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), modified Copernicus Sentinel data. © OpenStreetMap contributors';
+    c.globalAlpha = 0.85; c.fillStyle = '#fff'; font(8, 450); const wm = c.measureText(map).width; font(11, 650); const wn = c.measureText(NAME).width; font(11, 450); const wl = c.measureText(LINK).width, stack = wn + wl + wm + 36 * s > w - 2 * pad, y = h - (stack ? 13 : 7) * s;
+    font(11, 650); c.fillText(NAME, pad, y); font(11, 450); c.fillText(LINK, pad + wn + 7 * s, y);
+    c.globalAlpha = 0.66; font(8, 450); c.textAlign = stack ? 'left' : 'right'; c.fillText(map, stack ? pad : w - pad, h - (stack ? 3.5 : 7) * s, w - 2 * pad); c.textAlign = 'left';
+  }
   c.globalAlpha = 1;
 }
 

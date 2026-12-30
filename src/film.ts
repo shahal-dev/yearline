@@ -1,6 +1,7 @@
 import { interpolateZoom } from 'd3-interpolate';
 import { clamp, km, lerp, mx, my, near, smooth, toLat, toLng, type LngLat } from './geo.ts';
 import type { Journey, Step, Year } from './journeys.ts';
+import { hasVehicle } from './vehicles.ts';
 import type { Leg, Mode } from './timeline.ts';
 
 export interface Cam { x: number; y: number; z: number; tilt: number }
@@ -198,6 +199,9 @@ export function headLine(i: Item, f: number): LngLat[] {
   while (n < b) { const m = (n + b) >> 1; i.cum[m] < d ? (n = m + 1) : (b = m); }
   return [...i.leg.pts.slice(0, Math.max(1, n)), along(i.leg.pts, i.cum, d)];
 }
+
+/** Everyday city loops stay as dots; journeys, and any flight, get their vehicle. */
+export const showsVehicle = (i: Item) => hasVehicle(i.leg.ride) && (i.beat.kind !== 'local' || i.leg.ride === 'plane');
 
 export interface Totals { km: number; journeys: number; farName: string; farKm: number; places: number; days: number; modes: { mode: Mode; km: number }[]; bestDay: { date: number; km: number } }
 export function totals(y: Year): Totals {

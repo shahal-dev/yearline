@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { km } from '../src/geo.ts';
 import { findJourneys } from '../src/journeys.ts';
-import { build, emptyRaw, pickYear, point, readFile, wall, years } from '../src/timeline.ts';
+import { build, emptyRaw, pickYear, point, readFile, rideOf, wall, years } from '../src/timeline.ts';
 
 const android = JSON.parse(readFileSync('public/sample-year.json', 'utf8'));
 const load = (j: any) => { const r = emptyRaw(); readFile(j, r); return build(r); };
@@ -52,3 +52,7 @@ test('GPS spikes are dropped and holes do not add distance', () => {
   assert.ok(t.legs[0].pts.every((p) => p[1] < 24)); assert.equal(t.legs[1].mode, 'gap'); assert.equal(t.legs[1].km, 0); assert.ok(sum(t) < 10);
 });
 test('rejects other JSON', () => assert.throws(() => load({ hello: 1 }), /not-timeline/));
+test('picks the vehicle from Google’s label', () => {
+  assert.equal(rideOf('IN_BUS', 'road'), 'bus'); assert.equal(rideOf('in passenger vehicle', 'road'), 'car'); assert.equal(rideOf('MOTORCYCLING', 'road'), 'motorcycle');
+  const rides = new Set(load(android).legs.map((l) => l.ride)); for (const r of ['plane', 'train', 'bus', 'car'] as const) assert.ok(rides.has(r), r);
+});

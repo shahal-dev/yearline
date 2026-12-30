@@ -27,6 +27,10 @@ Older Takeout files (`Records.json` and the monthly files) also work. `.gitignor
 - Map tiles for the places shown, from EOX and OpenFreeMap.
 - If you tick "Trace the exact roads", the points of up to 120 drives go to the public OSRM server, one request a second. That server is a demo with a light-use policy and keeps logs. For heavy use, run your own and set `VITE_OSRM_URL`. Traced roads are cached in the browser.
 
+## Music, name and link
+
+The four built-in songs are CC0; sources are in `public/music/LICENSES.md`. A song you add yourself stays in the browser. To add a built-in one, put the MP3 in `public/music` and list it in `src/music.ts`. The name and link shown in saved videos are in `src/brand.ts`.
+
 ## Imagery licence
 
 Sentinel-2 cloudless 2024 by EOX is free for non-commercial use with credit (CC BY-NC-SA 4.0). The credit is on screen and in saved videos. For a monetised video or a commercial site, use the 2016 layer (CC BY 4.0) or buy a licence from EOX. The layer name is in `src/mapview.ts`.
@@ -40,6 +44,8 @@ Sentinel-2 cloudless 2024 by EOX is free for non-commercial use with credit (CC 
 | `src/film.ts` | Decides the shots, pacing, camera path and colours |
 | `src/mapview.ts` | Map style and thin lines |
 | `src/hud.ts` | Odometer, date, signs, month strip, closing card |
+| `src/vehicles.ts` | Plane, car, bus, train, motorcycle, bike and boat drawings |
+| `src/music.ts` | Built-in songs, looping and fading |
 | `src/roads.ts` | Optional road tracing |
 | `src/save.ts` | Renders the MP4 frame by frame |
 

@@ -15,13 +15,9 @@
     <p class="lead">Every road you took this year, drawn as one line across the satellite map.</p>
     <div class="row"><label class="btn main" for="file">Choose Timeline file</label><input id="file" type="file" accept=".json,application/json" multiple><button class="btn" id="sample">Watch a sample year</button></div>
     <p id="error" role="alert" hidden></p>
-    <details><summary>Get the file from your phone</summary>
-      <p><b>Android.</b> Open Settings, then Location, Location services, Timeline, and tap Export Timeline data.</p>
-      <p><b>iPhone.</b> Open Google Maps, tap your picture, then Settings, Personal content, and tap Export Timeline data.</p>
-      <p>Send the file to this device, or open this page on your phone. Older Google Takeout files work too.</p>
-    </details>
     <p class="fine">The file is read in this browser and never uploaded. Map tiles for the places you visited are requested from EOX and OpenFreeMap.</p>
   </section>
+  <button id="howto" class="btn" aria-haspopup="dialog">How to export your Timeline</button>
   <section id="setup" class="sheet" hidden>
     <h2>Your film</h2>
     <fieldset><legend>Year</legend><div id="years" class="chips"></div></fieldset>
@@ -36,7 +32,32 @@
     <button id="listbtn" aria-expanded="false">Journeys</button><button id="save">Save video</button><button id="close">New film</button>
   </nav>
   <aside id="list" class="sheet" hidden></aside>
-  <dialog id="savebox"><form method="dialog"><h2>Save video</h2><div id="shapes" class="stack"></div><p class="fine">Each frame is rendered in full, so this takes longer than the film itself. Keep this tab open.</p><div class="row"><button class="btn main" value="go">Save video</button><button class="btn" value="">Cancel</button></div></form></dialog>
+  <dialog id="guide" aria-labelledby="guidetitle">
+    <h2 id="guidetitle">How to export your Timeline</h2>
+    <p>Google keeps your Timeline on your phone, so that is where you export it. It takes about a minute.</p>
+    <div class="chips" role="group" aria-label="Your phone"><label><input type="radio" name="phone" value="android" checked><span>Android</span></label><label><input type="radio" name="phone" value="iphone"><span>iPhone</span></label></div>
+    <ol id="android">
+      <li>Open your phone’s <kbd>Settings</kbd> app. This is not in Google Maps.</li>
+      <li>Tap <kbd>Location</kbd> then <kbd>Location services</kbd></li>
+      <li>Tap <kbd>Timeline</kbd></li>
+      <li>Tap <kbd>Export Timeline data</kbd> and unlock your phone if it asks.</li>
+      <li>Choose Downloads or Google Drive, then tap <kbd>Save</kbd></li>
+    </ol>
+    <ol id="iphone" hidden>
+      <li>Open <kbd>Google Maps</kbd> and tap your profile picture.</li>
+      <li>Tap <kbd>Settings</kbd></li>
+      <li>Tap <kbd>Personal content</kbd> It may be called Location &amp; privacy.</li>
+      <li>Tap <kbd>Export Timeline data</kbd></li>
+      <li>Tap <kbd>Save to Files</kbd></li>
+    </ol>
+    <p>You now have a file named Timeline.json or location-history.json. Open this page on your phone and choose it there, or send it to your computer first.</p>
+    <details><summary>I can’t find it, or the file is empty</summary>
+      <p>Menu names differ between phones. On Android, search Settings for “Timeline”.</p>
+      <p>Timeline is off until you turn it on, and each phone keeps its own history. In Google Maps, tap your picture and open Your Timeline to check that your trips are there. If you changed phones, export from the old one or restore its backup first.</p>
+    </details>
+    <div class="row"><button class="btn main" id="guidepick">Choose Timeline file</button><button class="btn" id="guideclose">Close</button></div>
+  </dialog>
+  <dialog id="savebox"><form method="dialog"><h2>Save video</h2><fieldset><legend>Shape</legend><div id="shapes" class="chips"></div></fieldset><fieldset><legend>Music</legend><div id="songs" class="stack"></div><input id="ownfile" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"><p class="fine" id="ownnote" hidden></p></fieldset><p class="fine">Each frame is rendered in full, so this takes longer than the film itself. Keep this tab open.</p><div class="row"><button class="btn main" value="go">Save video</button><button class="btn" value="">Cancel</button></div></form></dialog>
   <footer id="credit"></footer>
   <script type="module" src="/src/main.ts"></script>
 </body>

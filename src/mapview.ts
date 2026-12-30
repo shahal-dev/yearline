@@ -2,7 +2,7 @@ import { Map as GL, setWorkerUrl, type GeoJSONSource, type ExpressionSpecificati
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { clamp, mx, my } from './geo.ts';
-import { headLine, type Film } from './film.ts';
+import { headLine, showsVehicle, type Film } from './film.ts';
 
 setWorkerUrl(workerUrl);
 export const CREDIT = 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), contains modified Copernicus Sentinel data 2024. Roads and names © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap';
@@ -78,7 +78,8 @@ export class MapView {
     for (let k = this.shown; k < n; k++) {
       const i = this.order[k]; if (i.t0 >= t || i.t1 <= t) continue;
       const line = headLine(i, f.head(i, t)), properties = { c0: i.color[0], c1: i.color[1], c2: i.color[2] };
-      if (line.length > 1) feats.push({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: line } }, { type: 'Feature', properties, geometry: { type: 'Point', coordinates: line.at(-1) } });
+      if (line.length > 1) feats.push({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates: line } });
+      if (!showsVehicle(i)) feats.push({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: line.at(-1) } });
     }
     if (!feats.length && this.wasEmpty) return this.busy;
     this.wasEmpty = !feats.length; this.pending = true;

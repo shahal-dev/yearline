@@ -6,6 +6,7 @@ import { findJourneys, type Year } from './journeys.ts';
 import { CREDIT, MapView, type ColorBy } from './mapview.ts';
 import { namePlaces } from './places.ts';
 import { roadPlan, traceRoads } from './roads.ts';
+import { decode, TRACKS, trackUrl } from './music.ts';
 import { SHAPES, saveVideo } from './save.ts';
 import { build, emptyRaw, pickYear, readFile, years, type Timeline } from './timeline.ts';
 
@@ -22,7 +23,7 @@ $('credit').textContent = CREDIT; $('credit').dataset.short = 'Sentinel-2 cloudl
 
 function show(id: 'start' | 'setup' | 'work' | null) {
   for (const s of ['start', 'setup', 'work']) $(s).hidden = s !== id;
-  $('controls').hidden = scrub.hidden = id !== null; $('list').hidden = true; $('listbtn').setAttribute('aria-expanded', 'false');
+  $('howto').hidden = id !== 'start' && id !== 'setup'; $('controls').hidden = scrub.hidden = id !== null; $('list').hidden = true; $('listbtn').setAttribute('aria-expanded', 'false');
   document.body.classList.toggle('home', id !== null);
 }
 function setPlaying(p: boolean) {
@@ -127,17 +128,53 @@ addEventListener('keydown', (e) => {
   if (e.key === ' ') { e.preventDefault(); toggle(); } if (e.key === 'ArrowRight') t = Math.min(film.dur, t + 2); if (e.key === 'ArrowLeft') t = Math.max(0, t - 2);
 });
 
-$('shapes').innerHTML = Object.entries(SHAPES).map(([k, s], i) => `<label><input type="radio" name="shape" value="${k}" ${i ? '' : 'checked'}>${s.name}</label>`).join('');
+$('shapes').innerHTML = Object.entries(SHAPES).map(([k, s], i) => `<label><input type="radio" name="shape" value="${k}" ${i ? '' : 'checked'}><span>${s.name}</span></label>`).join('');
+// Music: four built-in songs or a file of your own, with a listen button for each
+let own: AudioBuffer | null = null, ownUrl = '', heard = ''; const player = new Audio();
+const songRow = (id: string, title: string, note: string, listen: boolean) => `<div class="song"><label><input type="radio" name="song" value="${id}" ${id === TRACKS[0].id ? 'checked' : ''}><span><b>${title}</b><small>${note}</small></span></label>${listen ? `<button type="button" class="hear" data-id="${id}" aria-label="Listen to ${title}">${ICON.play}</button>` : ''}</div>`;
+$('songs').innerHTML = TRACKS.map((s) => songRow(s.id, s.title, `${s.mood}, by ${s.by}`, true)).join('') + songRow('own', 'Your own music', 'Choose an audio file', true) + songRow('none', 'No music', '', false);
+const hush = () => { player.pause(); heard = ''; document.querySelectorAll('.hear').forEach((b) => (b.innerHTML = ICON.play)); };
+player.onended = hush;
+$('songs').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.hear'); if (!b) return;
+  const id = b.dataset.id!, again = heard === id; hush(); if (again) return;
+  if (id === 'own' && !own) return $('ownfile').click();
+  player.src = id === 'own' ? ownUrl : trackUrl(id); heard = id; b.innerHTML = ICON.pause; player.play().catch(() => { if (heard === id) hush(); });
+});
+const pickSong = (id: string) => (document.querySelector<HTMLInputElement>(`input[name=song][value=${id}]`)!.checked = true);
+$('songs').addEventListener('change', () => { if (document.querySelector<HTMLInputElement>('input[name=song]:checked')!.value === 'own' && !own) $('ownfile').click(); });
+$('ownfile').addEventListener('cancel', () => { if (!own) pickSong(TRACKS[0].id); });
+$<HTMLInputElement>('ownfile').onchange = async (e) => {
+  const input = e.target as HTMLInputElement, f = input.files?.[0], note = $('ownnote'), label = document.querySelector('input[value=own] + span small')!; if (!f) return;
+  note.hidden = true; hush();
+  try { own = await decode(await f.arrayBuffer()); URL.revokeObjectURL(ownUrl); ownUrl = URL.createObjectURL(f); label.textContent = f.name; pickSong('own'); note.textContent = 'Use music you have the right to share. YouTube and other sites may mute or claim commercial songs.'; }
+  catch { own = null; label.textContent = 'Choose an audio file'; pickSong(TRACKS[0].id); note.textContent = 'This browser can’t read that audio file. Try an MP3, M4A or WAV.'; }
+  note.hidden = false; input.value = '';
+};
+
+// The export guide opens on the phone you're holding
+const guide = $<HTMLDialogElement>('guide');
+const phone = (p: string) => { $('android').hidden = p !== 'android'; $('iphone').hidden = p !== 'iphone'; document.querySelector<HTMLInputElement>(`input[name=phone][value=${p}]`)!.checked = true; };
+phone(/iPhone|iPad/.test(navigator.userAgent) ? 'iphone' : 'android');
+guide.addEventListener('change', (e) => phone((e.target as HTMLInputElement).value));
+$('howto').onclick = () => guide.showModal(); $('guideclose').onclick = () => guide.close();
+$('guidepick').onclick = () => { guide.close(); $('file').click(); };
+guide.addEventListener('click', (e) => { if (e.target === guide) guide.close(); });
+
 $('save').onclick = () => { setPlaying(false); $<HTMLDialogElement>('savebox').returnValue = ''; $<HTMLDialogElement>('savebox').showModal(); };
 $('savebox').addEventListener('close', async () => {
+  hush();
   if ($<HTMLDialogElement>('savebox').returnValue !== 'go' || !film) return;
   const shape = document.querySelector<HTMLInputElement>('input[name=shape]:checked')!.value as keyof typeof SHAPES;
+  const pick = document.querySelector<HTMLInputElement>('input[name=song]:checked')!.value;
   abort = new AbortController(); $('worktitle').textContent = 'Saving your video'; $('skip').textContent = 'Cancel'; $('skip').hidden = false; $('bar').setAttribute('value', '0'); $('worknote').textContent = 'Loading the map'; show('work');
   const t0 = Date.now(); let note = ''; saving = true;
   try {
-    const r = await saveVideo(film, length, by, shape, (f) => { $<HTMLProgressElement>('bar').value = f; const left = ((Date.now() - t0) / f) * (1 - f) / 60e3; $('worknote').textContent = f > 0.03 ? `${Math.round(f * 100)}%, about ${Math.max(1, Math.ceil(left))} min left` : 'Starting'; }, abort.signal);
+    let song: AudioBuffer | null = null;
+    if (pick !== 'none') { try { song = pick === 'own' ? own : await decode(await (await fetch(trackUrl(pick))).arrayBuffer()); } catch { throw new Error('music'); } }
+    const r = await saveVideo(film, length, by, shape, (f) => { $<HTMLProgressElement>('bar').value = f; const left = ((Date.now() - t0) / f) * (1 - f) / 60e3; $('worknote').textContent = f > 0.03 ? `${Math.round(f * 100)}%, about ${Math.max(1, Math.ceil(left))} min left` : 'Starting'; }, abort.signal, 30, undefined, song);
     if (r) { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = `yearline-${yearNo}.${r.ext}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); }
-  } catch (x) { note = (x as Error).message === 'no-encoder' ? 'This browser can’t make video files. Open Yearline in a current version of Chrome, Edge or Safari.' : 'The video stopped before it finished. Close other heavy tabs and try again.'; console.error(x); }
+  } catch (x) { note = (x as Error).message === 'music' ? 'The music didn’t load. Check your connection, or save without music.' : (x as Error).message === 'no-encoder' ? 'This browser can’t make video files. Open Yearline in a current version of Chrome, Edge or Safari.' : 'The video stopped before it finished. Close other heavy tabs and try again.'; console.error(x); }
   abort = null; saving = false; if (note) { $('worktitle').textContent = 'Video not saved'; $('worknote').textContent = note; $('bar').setAttribute('value', '0'); $('skip').textContent = 'Back to the film'; $('skip').onclick = () => { $('skip').onclick = () => abort?.abort(); show(null); }; } else show(null);
 });
 

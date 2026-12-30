@@ -12,6 +12,7 @@
   "dependencies": {
     "@fontsource-variable/overpass": "^6.0.1",
     "@mapbox/vector-tile": "^3.0.0",
+    "@mediabunny/aac-encoder": "^1.66.8",
     "d3-interpolate": "^3.0.2",
     "maplibre-gl": "^6.23.1",
     "mediabunny": "^1.66.8",
