@@ -6,11 +6,11 @@ import type { Leg, Mode } from './timeline.ts';
 
 export interface Cam { x: number; y: number; z: number; tilt: number }
 export interface Item { leg: Leg; color: [string, string, string]; t0: number; t1: number; p0: number; p1: number; beat: Beat; cum: number[]; len: number }
-export interface Sign { at: LngLat; name: string; km: number; t0: number; t1: number }
+export interface Label { at: LngLat; name: string; color: Item['color']; t0: number; t1: number }
 export interface Beat { kind: 'open' | 'local' | 'travel' | 'stay' | 'glimpse' | 'end'; t0: number; dur: number; title: string; journey?: Journey; cam: (u: number) => Cam }
 export interface Box { w: number; h: number }
 export interface Film {
-  dur: number; beats: Beat[]; items: Item[]; signs: Sign[]; year: Year; yearNo: number;
+  dur: number; beats: Beat[]; items: Item[]; labels: Label[]; year: Year; yearNo: number;
   cam(t: number): { center: LngLat; zoom: number; pitch: number; bearing: number };
   head(i: Item, t: number): number; kmAt(t: number): number; dateAt(t: number): number; timeOfDate(d: number): number; endAt: number;
 }
@@ -42,10 +42,13 @@ const kmToMerc = (d: number, lat: number) => d / (40075 * Math.cos((lat * Math.P
 const ease = (u: number) => u - (0.6 * Math.sin(2 * Math.PI * u)) / (2 * Math.PI);
 function unease(p: number) { let a = 0, b = 1; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; ease(m) < p ? (a = m) : (b = m); } return (a + b) / 2; }
 
+const colorOf = (leg: Leg, j?: Journey): Item['color'] => [MONTHS[new Date(leg.start).getUTCMonth()], MODES[leg.mode].color, j ? TRIPS[(j.id - 1) % TRIPS.length] : '#dfeaf2'];
+export const nameOf = (j: Journey, homeName: string) => j.title || `${homeName} to ${j.far.name}`;
+
 export function makeFilm(year: Year, yearNo: number, box: Box, target: number): Film {
   const portrait = box.h > box.w;
   const fit = (b: B4, minKm: number, o: { w?: number; h?: number; dx?: number; dy?: number; tilt?: number } = {}): Cam => {
-    const cy = (b[1] + b[3]) / 2, m = kmToMerc(minKm, toLat(cy)), W = box.w * (o.w ?? 0.68), H = box.h * (o.h ?? 0.56);
+    const cy = (b[1] + b[3]) / 2, m = kmToMerc(minKm, toLat(cy)), W = box.w * (o.w ?? 0.68), H = box.h * (o.h ?? 0.5);
     const z = clamp(Math.min(Math.log2(W / Math.max(b[2] - b[0], m) / 512), Math.log2(H / Math.max(b[3] - b[1], m) / 512)), 0.6, MAXZ), s = 512 * 2 ** z;
     return { x: (b[0] + b[2]) / 2 - ((o.dx ?? 0) * box.w) / s, y: cy - ((o.dy ?? -0.03) * box.h) / s, z, tilt: o.tilt ?? 1 };
   };
@@ -68,7 +71,7 @@ export function makeFilm(year: Year, yearNo: number, box: Box, target: number): 
       const s = style.get(o)!;
       if (s === 'folded') { calm.push(...o.legs); continue; }
       flush();
-      const title = `${homeName} to ${o.far.name}`;
+      const title = nameOf(o, homeName);
       if (s === 'glimpse') { out.push({ kind: 'glimpse', dur: 2.6, title, legs: o.legs, journey: o }); continue; }
       for (const step of o.steps) {
         const d = step.legs.reduce((a, l) => a + l.km, 0);
@@ -87,7 +90,7 @@ export function makeFilm(year: Year, yearNo: number, box: Box, target: number): 
   const pace = Math.min(1, target / total(script));
 
   // ── 2. Point the camera ─────────────────────────────────────────────
-  const beats: Beat[] = [], items: Item[] = [], signs: Sign[] = [];
+  const beats: Beat[] = [], items: Item[] = [], labels: Label[] = [];
   let t = 0;
   const all = boundsOf([home, ...year.legs.flatMap((l) => l.pts)]);
   const first: Cam = { x: homeCam.x - 0.06, y: lerp(homeCam.y, 0.5, 0.35), z: Math.log2(Math.min(box.w, box.h) / 512) + 1.5, tilt: 0 };
@@ -109,7 +112,7 @@ export function makeFilm(year: Year, yearNo: number, box: Box, target: number): 
       else { p0 = acc / sum; acc += Math.max(leg.km, 0.5); p1 = acc / sum; }
       const cum = [0]; for (let k = 1; k < leg.pts.length; k++) cum.push(cum[k - 1] + km(leg.pts[k - 1], leg.pts[k]));
       const flat = kind === 'local' || kind === 'stay', at = (p: number) => beat.t0 + beat.dur * (flat ? p : unease(p));
-      items.push({ leg, beat, p0, p1, t0: at(p0), t1: i === legs.length - 1 || p1 >= 1 ? beat.t0 + beat.dur : at(p1), cum, len: cum.at(-1)!, color: [MONTHS[new Date(leg.start).getUTCMonth()], MODES[leg.mode].color, beat.journey ? TRIPS[(beat.journey.id - 1) % TRIPS.length] : '#dfeaf2'] });
+      items.push({ leg, beat, p0, p1, t0: at(p0), t1: i === legs.length - 1 || p1 >= 1 ? beat.t0 + beat.dur : at(p1), cum, len: cum.at(-1)!, color: colorOf(leg, beat.journey) });
     });
   };
 
@@ -139,11 +142,20 @@ export function makeFilm(year: Year, yearNo: number, box: Box, target: number): 
     }
     const beat = push({ kind: d.kind, dur, title: d.title, journey: j, cam });
     place(beat, d.legs, d.kind);
-    if (d.kind === 'stay') { const s = d.step!.stop!; signs.push({ at: s.at, name: s.name, km: s.km, t0: beat.t0 - 0.45, t1: beat.t0 + dur + 0.15 }); }
-    if (d.kind === 'glimpse') signs.push({ at: j!.far.at, name: j!.far.name, km: j!.far.km, t0: beat.t0 + dur * 0.35, t1: beat.t0 + dur + 0.3 });
+    if (j) { // stops are named on arrival and stay named until the journey is over
+      const color = colorOf(d.legs[0] ?? j.legs[0], j), add = (at: LngLat, name: string, t0: number) => labels.unshift({ at, name, color, t0, t1: Infinity });
+      if (!labels.some((l) => l.t1 === Infinity)) add(home, homeName, beat.t0);
+      if (d.kind === 'stay') add(d.step!.stop!.at, d.step!.stop!.name, beat.t0 - 0.45);
+      if (d.kind === 'glimpse') add(j.far.at, j.far.name, beat.t0 + dur * 0.35);
+      if (script[script.indexOf(d) + 1]?.journey !== j) for (const l of labels) if (l.t1 === Infinity) l.t1 = beat.t0 + dur + 0.3;
+    }
   }
-  const last = portrait ? fit(all, 14, { w: 0.8, h: 0.36, dy: -0.2, tilt: 0 }) : fit(all, 14, { w: 0.46, h: 0.74, dx: 0.2, dy: 0, tilt: 0 });
+  const last = portrait ? fit(all, 14, { w: 0.78, h: 0.44, dy: 0, tilt: 0 }) : fit(all, 14, { w: 0.7, h: 0.43, dy: -0.045, tilt: 0 });
   const end = push({ kind: 'end', dur: 6.5, title: '', cam: (u) => ({ ...last, z: last.z + 0.05 * u }) });
+  labels.push({ at: home, name: homeName, color: ['#fff', '#fff', '#fff'], t0: end.t0 - 0.6, t1: end.t0 + 1e6 });
+  for (const j of [...year.journeys].sort((a, b) => b.farKm - a.farKm)) labels.push({ at: j.far.at, name: j.far.name, color: colorOf(j.legs[0], j), t0: end.t0 - 0.6, t1: end.t0 + 1e6 });
+
+  for (const l of labels) if (l.t1 === Infinity) l.t1 = end.t0;
 
   // ── 3. Bake the path, then smooth it with a two-sided filter (no lag) ──
   const HZ = 60, N = Math.ceil(t * HZ) + 1, X = new Float64Array(N), Y = new Float64Array(N), Z = new Float64Array(N), T = new Float64Array(N);
@@ -167,7 +179,7 @@ export function makeFilm(year: Year, yearNo: number, box: Box, target: number): 
 
   const byStart = [...items].sort((a, b) => a.t0 - b.t0);
   const film: Film = {
-    dur: t, beats, items, signs, year, yearNo, endAt: end.t0,
+    dur: t, beats, items, labels, year, yearNo, endAt: end.t0,
     cam(s) {
       const z = at(bz, s), tilt = at(bt, s);
       return { center: [toLng(at(bx, s)), toLat(at(by, s))], zoom: z, pitch: 46 * smooth(6.8, 10.6, z) * tilt, bearing: 11 * Math.sin(s * 0.16) * smooth(6, 9.5, z) * tilt };
@@ -203,11 +215,11 @@ export function headLine(i: Item, f: number): LngLat[] {
 /** Everyday city loops stay as dots; journeys, and any flight, get their vehicle. */
 export const showsVehicle = (i: Item) => hasVehicle(i.leg.ride) && (i.beat.kind !== 'local' || i.leg.ride === 'plane');
 
-export interface Totals { km: number; journeys: number; farName: string; farKm: number; places: number; days: number; modes: { mode: Mode; km: number }[]; bestDay: { date: number; km: number } }
+export interface Totals { first: number; last: number; flights: number; km: number; journeys: number; farName: string; farKm: number; places: number; days: number; modes: { mode: Mode; km: number }[]; bestDay: { date: number; km: number } }
 export function totals(y: Year): Totals {
   const modes = new Map<Mode, number>(), days = new Map<number, number>();
   for (const l of y.legs) { if (l.mode === 'gap') continue; modes.set(l.mode, (modes.get(l.mode) ?? 0) + l.km); const d = Math.floor(l.start / 864e5); days.set(d, (days.get(d) ?? 0) + l.km); }
   const far = [...y.journeys].sort((a, b) => b.farKm - a.farKm)[0], best = [...days].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
   const names = new Set(y.journeys.flatMap((j) => [j.far.name, ...j.steps.flatMap((s) => (s.stop ? [s.stop.name] : []))]));
-  return { km: [...modes.values()].reduce((a, b) => a + b, 0), journeys: y.journeys.length, farName: far?.far.name ?? y.homeName, farKm: far?.farKm ?? 0, places: names.size, days: days.size, modes: [...modes].map(([mode, d]) => ({ mode, km: d })).sort((a, b) => b.km - a.km), bestDay: { date: best[0] * 864e5, km: best[1] } };
+  return { first: y.legs[0]?.start ?? 0, last: y.legs.at(-1)?.start ?? 0, flights: y.legs.filter((l) => l.mode === 'air').length, km: [...modes.values()].reduce((a, b) => a + b, 0), journeys: y.journeys.length, farName: far?.far.name ?? y.homeName, farKm: far?.farKm ?? 0, places: names.size, days: days.size, modes: [...modes].map(([mode, d]) => ({ mode, km: d })).sort((a, b) => b.km - a.km), bestDay: { date: best[0] * 864e5, km: best[1] } };
 }

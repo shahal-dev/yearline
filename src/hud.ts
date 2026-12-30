@@ -1,31 +1,56 @@
 import type { Map as GL } from 'maplibre-gl';
 import { AUTHOR, LINK, NAME } from './brand.ts';
 import { clamp, smooth } from './geo.ts';
-import { along, MODES, MONTHS, showsVehicle, totals, type Film, type Totals } from './film.ts';
+import { along, MODES, MONTHS, showsVehicle, totals, type Beat, type Film, type Totals } from './film.ts';
 import { drawVehicle } from './vehicles.ts';
+import type { Ride } from './timeline.ts';
 import type { ColorBy } from './mapview.ts';
 
+type C = CanvasRenderingContext2D;
+type Rect = [number, number, number, number];
 const FONT = '"Overpass Variable", Overpass, sans-serif';
 const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const day = (t: number) => { const d = new Date(t); return `${d.getUTCDate()} ${M[d.getUTCMonth()]}`; };
 const num = (n: number) => Math.round(n).toLocaleString('en-GB');
-const cache = new WeakMap<Film, Totals>();
-export const stripBox = (w: number, h: number) => { const s = scale(w, h), m = 24 * s; return { x: m, y: h - m - 6 * s, w: w - 2 * m, s }; };
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+const totalsOf = new WeakMap<Film, Totals>(), captions = new WeakMap<Beat, string>();
 const scale = (w: number, h: number) => clamp(Math.min(w / 700, h / 560), 0.72, 1.7) * (w < 480 ? 0.95 : 1);
+export const stripBox = (w: number, h: number) => { const s = scale(w, h), m = 24 * s; return { x: m, y: h - m - 6 * s, w: w - 2 * m, s }; };
 
-/** Everything that isn't the map is painted here, so the saved video matches the screen exactly. */
-export function drawHud(c: CanvasRenderingContext2D, w: number, h: number, film: Film, t: number, map: GL, by: ColorBy, clean = false) {
-  const s = scale(w, h), pad = 24 * s, end = smooth(film.endAt - 1.2, film.endAt + 0.4, t), open = 1 - smooth(1.7, 2.7, t), mid = (1 - end) * (1 - open);
-  const font = (size: number, wt = 500) => (c.font = `${wt} ${size * s}px ${FONT}`);
-  c.clearRect(0, 0, w, h); c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+/** "15 to 18 January", or "30 January to 2 February" */
+export function dates(a: number, b: number): string {
+  const p = new Date(a), q = new Date(b);
+  if (day(a) === day(b)) return day(a);
+  return p.getUTCMonth() === q.getUTCMonth() ? `${p.getUTCDate()} to ${day(b)}` : `${day(a)} to ${day(b)}`;
+}
+const WORD: Partial<Record<Ride, string>> = { plane: 'plane', train: 'train', bus: 'bus', car: 'car', motorcycle: 'motorcycle', bike: 'bicycle', boat: 'boat' };
+function caption(b: Beat): string {
+  const j = b.journey; if (!j) return 'Everyday travel';
+  const by = new Map<string, number>(); let hole = false;
+  for (const l of j.legs) { const n = WORD[l.ride]; if (n) by.set(n, (by.get(n) ?? 0) + l.km); if (l.mode === 'gap') hole = true; }
+  const r = [...by].filter(([, d]) => d > j.km * 0.03).sort((x, y) => y[1] - x[1]).map(([n]) => n), how = r.length > 1 ? `${r.slice(0, -1).join(', ')} and ${r.at(-1)}` : r[0];
+  return `${dates(j.start, j.end)}${how ? `, by ${how}` : ''}${hole ? ', part not recorded' : ''}`;
+}
+
+/** Everything that isn't the map is painted here, so the saved video matches the screen exactly.
+ *  `room` keeps the text clear of on-screen buttons and is zero in saved videos. */
+export function drawHud(c: C, w: number, h: number, film: Film, t: number, map: GL, by: ColorBy, clean = false, room = { top: 0, bottom: 0 }) {
+  const s = scale(w, h), tall = h > w, k = tall ? w / 400 : s * 0.95, pad = 24 * s, q = stripBox(w, h);
+  const end = smooth(film.endAt - 1.2, film.endAt + 0.4, t), open = 1 - smooth(1.7, 2.7, t), mid = (1 - end) * (1 - open);
+  const font = (size: number, wt = 500) => (c.font = `${wt} ${size}px ${FONT}`);
+  const glow = (on: boolean) => { c.shadowColor = on ? 'rgba(2,12,20,.85)' : 'transparent'; c.shadowBlur = on ? 9 * k * (clean ? 2 : 1) : 0; c.shadowOffsetY = on ? 1.5 * k : 0; };
+  const line = (text: string, x: number, y: number, size: number, wt: number, max = w - 2 * pad) => { font(size, wt); const m = c.measureText(text).width; if (m > max) font((size * max) / m, wt); c.fillText(text, x, y); };
+  c.clearRect(0, 0, w, h); c.textBaseline = 'alphabetic'; c.textAlign = 'left'; glow(false);
   const shade = (y0: number, y1: number, a: number) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, `rgba(3,16,26,${a})`); g.addColorStop(1, 'rgba(3,16,26,0)'); c.fillStyle = g; c.fillRect(0, Math.min(y0, y1), w, Math.abs(y1 - y0)); };
-  shade(h, h - 170 * s, 0.72); shade(0, 110 * s, 0.5 * (1 - open));
-  const total = cache.get(film) ?? cache.set(film, totals(film.year)).get(film)!;
+  const cap = q.y - (tall ? h * 0.05 : 27 * s) - room.bottom; // baseline of the lowest caption line
+  const top = (tall ? h * 0.075 : 14 * s) + room.top;
+  shade(h, cap - 130 * k, 0.8); shade(0, top + 120 * k, 0.62 * (1 - open));
+  const total = totalsOf.get(film) ?? totalsOf.set(film, totals(film.year)).get(film)!;
 
   if (open > 0) {
-    c.globalAlpha = open * smooth(0, 0.5, t); c.fillStyle = '#fff'; c.textAlign = 'center';
-    font(150, 250); c.fillText(String(film.yearNo), w / 2, h / 2 + 34 * s); font(19, 450); c.fillText(`Everywhere I went, from ${film.year.homeName} and back`, w / 2, h / 2 + 74 * s, w - pad * 2);
-    c.textAlign = 'left'; c.globalAlpha = 1;
+    c.globalAlpha = open * smooth(0, 0.5, t); c.fillStyle = '#fff'; c.textAlign = 'center'; glow(true);
+    line(String(film.yearNo), w / 2, h / 2 + 34 * s, 150 * s, 250); line(`Everywhere I went, from ${film.year.homeName} and back`, w / 2, h / 2 + 74 * s, 19 * s, 450);
+    glow(false); c.textAlign = 'left'; c.globalAlpha = 1;
   }
 
   // Vehicles ride at the tip of the line, turned the way it runs on screen
@@ -37,87 +62,84 @@ export function drawHud(c: CanvasRenderingContext2D, w: number, h: number, film:
     drawVehicle(c, i.leg.ride, p.x, p.y, Math.atan2(b.x - a.x, a.y - b.y), (i.leg.ride === 'plane' ? 46 : 31) * s * (0.4 + 0.6 * grow), i.color[by]);
   }
 
-  // Place signs, one per stop
-  for (const g of film.signs) {
-    const a = smooth(g.t0, g.t0 + 0.35, t) * (1 - smooth(g.t1 - 0.3, g.t1, t)) * (1 - end); if (a <= 0) continue;
-    const p = map.project(g.at); if (p.x < -40 || p.x > w + 40 || p.y < 0 || p.y > h) continue;
-    font(20, 650); const wn = c.measureText(g.name).width; font(15, 450); const label = `${num(g.km)} km`, wk = c.measureText(label).width;
-    const bw = Math.max(wn, wk) + 26 * s, bh = 53 * s, lift = 34 * s, x = clamp(p.x - bw / 2, 8 * s, w - bw - 8 * s), y = Math.max(8 * s, p.y - lift - bh) + (1 - a) * 8 * s;
-    c.globalAlpha = a; c.strokeStyle = '#fff'; c.lineWidth = 1.5 * s; c.beginPath(); c.moveTo(p.x, y + bh); c.lineTo(p.x, p.y); c.stroke();
-    c.fillStyle = '#04603f'; c.beginPath(); c.roundRect(x, y, bw, bh, 5 * s); c.fill();
-    c.lineWidth = 1.3 * s; c.beginPath(); c.roundRect(x + 3 * s, y + 3 * s, bw - 6 * s, bh - 6 * s, 3 * s); c.stroke();
-    c.fillStyle = '#fff'; font(20, 650); c.fillText(g.name, x + 13 * s, y + 25.5 * s); font(15, 450); c.fillText(label, x + 13 * s, y + 43 * s); c.globalAlpha = 1;
-  }
-
-  const now = film.dateAt(t), total1 = film.kmAt(t), dist = end > 0.5 ? Math.round(total1) : total1;
-  let beat = film.beats[0]; for (const b of film.beats) { if (b.t0 - 0.4 > t) break; beat = b; }
-  if (mid > 0) {
-    c.globalAlpha = mid; c.fillStyle = '#fff';
-    font(34, 300); c.fillText(day(now), pad, pad + 28 * s);
-    font(17, 500); c.fillText(beat.title, pad, pad + 53 * s, w - pad * 2);
-    odometer(c, dist, pad, h - pad - 72 * s, 36 * s); c.globalAlpha = 1;
-  }
-
-  if (end > 0) {
-    const tall = h > w, x = pad * (tall ? 1 : 1.6), y = tall ? h * 0.53 : h * 0.24, col = tall ? w - 2 * x : Math.min(w * 0.36, 380 * s);
-    c.globalAlpha = end;
-    const g = tall ? c.createLinearGradient(0, h, 0, h * 0.4) : c.createLinearGradient(0, 0, w * 0.55, 0); g.addColorStop(0, 'rgba(3,16,26,.86)'); g.addColorStop(0.6, 'rgba(3,16,26,.6)'); g.addColorStop(1, 'rgba(3,16,26,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#fff'; font(76, 250); c.fillText(String(film.yearNo), x - 4 * s, y);
-    odometer(c, dist, x, y + 22 * s, 42 * s);
-    font(17, 450); let yy = y + 106 * s;
-    const lines = [
-      total.journeys ? `${total.journeys} ${total.journeys === 1 ? 'journey' : 'journeys'} to ${total.places} ${total.places === 1 ? 'place' : 'places'}` : `All of it around ${film.year.homeName}`,
-      ...(total.journeys ? [`Furthest: ${total.farName}, ${num(total.farKm)} km from home`] : []),
-      ...(total.bestDay.km ? [`Longest day: ${day(total.bestDay.date)}, ${num(total.bestDay.km)} km`] : []),
-    ];
-    for (const l of lines) { c.fillText(l, x, yy, col * (tall ? 1 : 1.25)); yy += 26 * s; }
-    yy += 6 * s; let bx = x; const shownModes = total.modes.filter((m) => m.km / total.km > 0.004);
-    const sum = shownModes.reduce((a, m) => a + m.km, 0);
-    for (const m of shownModes) { const bw = (m.km / sum) * col; c.fillStyle = MODES[m.mode].color; c.fillRect(bx, yy, Math.max(1, bw - 2 * s), 5 * s); bx += bw; }
-    yy += 27 * s; bx = x; font(14, 450);
-    for (const m of shownModes) {
-      const label = `${MODES[m.mode].name} ${num(m.km)}`, lw = c.measureText(label).width + 30 * s; if (bx + lw - 14 * s > x + col && bx > x) { bx = x; yy += 21 * s; }
-      c.fillStyle = MODES[m.mode].color; c.fillRect(bx, yy - 9 * s, 9 * s, 9 * s); c.fillStyle = '#fff'; c.fillText(label, bx + 14 * s, yy); bx += lw;
-    }
+  // Place names stay up for the whole journey; the closing shot names every destination
+  const taken: Rect[] = [[0, 0, w, top + 88 * k], [0, cap - (end > 0.5 ? 112 : 78) * k, w, h]];
+  const clash = (r: Rect) => taken.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
+  const named = new Set<string>(), size = 17 * k;
+  for (const g of film.labels) {
+    const a = smooth(g.t0, g.t0 + 0.35, t) * (1 - smooth(g.t1 - 0.3, g.t1, t)); if (a <= 0 || named.has(g.name)) continue;
+    const p = map.project(g.at); if (p.x < 0 || p.x > w || p.y < 0 || p.y > h) continue;
+    font(size, 650); const tw = c.measureText(g.name).width, gap = 11 * k;
+    // above first, so labels hold still while the camera moves; other sides only once it has settled
+    const spots: [number, number][] = [[p.x - tw / 2, p.y - gap], ...(end > 0.5 ? ([[p.x + gap, p.y + size * 0.35], [p.x - gap - tw, p.y + size * 0.35], [p.x - tw / 2, p.y + gap + size * 0.8]] as [number, number][]) : [])];
+    const fits = spots.map(([x, y]) => [clamp(x, 6 * k, w - tw - 6 * k), y] as const).find(([x, y]) => !clash([x - 3, y - size, x + tw + 3, y + 4]));
+    c.globalAlpha = a; c.fillStyle = '#fff'; c.strokeStyle = g.color[by]; c.lineWidth = 2 * k; c.beginPath(); c.arc(p.x, p.y, 3.6 * k, 0, 7); c.fill(); c.stroke();
+    if (fits) { named.add(g.name); taken.push([fits[0] - 3, fits[1] - size, fits[0] + tw + 3, fits[1] + 4]); glow(true); c.fillText(g.name, fits[0], fits[1]); glow(false); }
     c.globalAlpha = 1;
   }
 
+  const now = film.dateAt(t), run = film.kmAt(t);
+  let beat = film.beats[0]; for (const b of film.beats) { if (b.t0 - 0.4 > t) break; beat = b; }
+  c.textAlign = 'center'; c.fillStyle = '#fff'; glow(true);
+  if (open < 1) { // distance and date, always in the same place
+    c.globalAlpha = 1 - open; counter(c, end > 0.5 ? Math.round(run) : run, w / 2, top + 50 * k, 60 * k);
+    const a = M[new Date(total.first).getUTCMonth()], b = M[new Date(total.last).getUTCMonth()];
+    line(end > 0.5 ? `${a === b ? a : `${a} to ${b}`} ${film.yearNo}` : `${day(now)} ${film.yearNo}`, w / 2, top + 77 * k, 21 * k, 550);
+  }
+  if (mid > 0 && beat.kind !== 'open' && beat.kind !== 'end') {
+    const fade = smooth(beat.t0 - 0.4, beat.t0, t), same = film.beats[film.beats.indexOf(beat) - 1]?.title === beat.title;
+    c.globalAlpha = mid * (same ? 1 : fade);
+    const mine = film.items.filter((i) => (beat.journey ? i.beat.journey === beat.journey : i.beat === beat)), d = mine.reduce((n, i) => n + i.leg.km * film.head(i, t), 0);
+    if (!captions.has(beat)) captions.set(beat, caption(beat));
+    line(beat.title, w / 2, cap - 51 * k, 28 * k, 700);
+    c.fillStyle = mine[0]?.color[by] ?? '#fff'; line(`+${num(d)} km`, w / 2, cap - 23 * k, 25 * k, 700);
+    c.fillStyle = '#fff'; line(captions.get(beat)!, w / 2, cap, 15.5 * k, 500);
+  }
+  if (end > 0) {
+    c.globalAlpha = end;
+    const stats: [number, string][] = [[total.journeys, plural(total.journeys, 'journey', 'journeys')], ...(total.flights ? ([[total.flights, plural(total.flights, 'flight', 'flights')]] as [number, string][]) : []), ...(total.places ? ([[total.places, plural(total.places, 'place', 'places')]] as [number, string][]) : [])];
+    const col = Math.min((w - 2 * pad) / stats.length, 150 * k);
+    if (total.journeys) stats.forEach(([n, label], i) => { const x = w / 2 + (i - (stats.length - 1) / 2) * col; line(num(n), x, cap - 67 * k, 46 * k, 700); line(label, x, cap - 46 * k, 18 * k, 600); });
+    if (total.journeys) line(`Furthest: ${total.farName}, ${num(total.farKm)} km from home`, w / 2, cap - 20 * k, 15.5 * k, 500);
+    line(total.modes.filter((m) => m.km / total.km > 0.004).map((m) => `${MODES[m.mode].name} ${num(m.km)} km`).join('    '), w / 2, cap, 14 * k, 500);
+  }
+  glow(false); c.textAlign = 'left'; c.globalAlpha = 1;
+
   // Month strip: calendar, legend and progress in one
-  const q = stripBox(w, h), y0 = Date.UTC(film.yearNo, 0, 1), y1 = Date.UTC(film.yearNo + 1, 0, 1), done = end > 0.5 ? 1 : (now - y0) / (y1 - y0);
-  c.globalAlpha = 1 - open; font(12.5, 500);
+  const y0 = Date.UTC(film.yearNo, 0, 1), y1 = Date.UTC(film.yearNo + 1, 0, 1), done = end > 0.5 ? 1 : (now - y0) / (y1 - y0);
+  c.globalAlpha = 1 - open; font(12.5 * s, 500);
   for (let i = 0; i < 12; i++) {
     const a = (Date.UTC(film.yearNo, i, 1) - y0) / (y1 - y0), b = (Date.UTC(film.yearNo, i + 1, 1) - y0) / (y1 - y0), xa = q.x + a * q.w, ww = (b - a) * q.w - 2 * s, fill = clamp((done - a) / (b - a), 0, 1);
-    const color = by === 0 ? MONTHS[i] : '#e8f0f4';
-    c.fillStyle = 'rgba(255,255,255,.24)'; c.fillRect(xa, q.y, ww, 4 * s); c.fillStyle = color; c.fillRect(xa, q.y, ww * fill, 4 * s);
+    c.fillStyle = 'rgba(255,255,255,.24)'; c.fillRect(xa, q.y, ww, 4 * s); c.fillStyle = by === 0 ? MONTHS[i] : '#e8f0f4'; c.fillRect(xa, q.y, ww * fill, 4 * s);
     c.fillStyle = fill > 0 ? '#fff' : 'rgba(255,255,255,.62)'; c.fillText(q.w / s > 560 ? M[i].slice(0, 3) : M[i][0], xa, q.y - 7 * s);
   }
   if (by === 1 && mid > 0) { // transport key
-    c.globalAlpha = mid; font(13, 500); c.textAlign = 'right'; let yy = q.y - 34 * s;
+    c.globalAlpha = mid; font(13 * s, 500); c.textAlign = 'right'; let yy = cap - (tall ? 100 * k : 0);
     for (const m of [...total.modes].reverse()) { c.fillStyle = '#fff'; c.fillText(MODES[m.mode].name, w - pad - 16 * s, yy); c.fillStyle = MODES[m.mode].color; c.fillRect(w - pad - 10 * s, yy - 9 * s, 10 * s, 10 * s); yy -= 19 * s; }
     c.textAlign = 'left';
   }
   if (clean) { // one quiet line: the app on the left, imagery on the right, stacked when narrow
-    const map = 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), modified Copernicus Sentinel data. © OpenStreetMap contributors';
-    c.globalAlpha = 0.85; c.fillStyle = '#fff'; font(8, 450); const wm = c.measureText(map).width; font(11, 650); const wn = c.measureText(NAME).width; font(11, 450); const tail = `by ${AUTHOR}   ${LINK}`, wl = c.measureText(tail).width, stack = wn + wl + wm + 36 * s > w - 2 * pad, y = h - (stack ? 13 : 7) * s;
-    font(11, 650); c.fillText(NAME, pad, y); font(11, 450); c.fillText(tail, pad + wn + 4 * s, y);
-    c.globalAlpha = 0.66; font(8, 450); c.textAlign = stack ? 'left' : 'right'; c.fillText(map, stack ? pad : w - pad, h - (stack ? 3.5 : 7) * s, w - 2 * pad); c.textAlign = 'left';
+    const credit = 'Sentinel-2 cloudless 2024 by EOX (s2maps.eu), modified Copernicus Sentinel data. © OpenStreetMap contributors', tail = `by ${AUTHOR}   ${LINK}`;
+    c.globalAlpha = 0.85; c.fillStyle = '#fff'; font(8 * s, 450); const wm = c.measureText(credit).width; font(11 * s, 650); const wn = c.measureText(NAME).width; font(11 * s, 450);
+    const stack = wn + c.measureText(tail).width + wm + 36 * s > w - 2 * pad, y = h - (stack ? 13 : 7) * s;
+    font(11 * s, 650); c.fillText(NAME, pad, y); font(11 * s, 450); c.fillText(tail, pad + wn + 4 * s, y);
+    c.globalAlpha = 0.66; font(8 * s, 450); c.textAlign = stack ? 'left' : 'right'; c.fillText(credit, stack ? pad : w - pad, h - (stack ? 3.5 : 7) * s, w - 2 * pad); c.textAlign = 'left';
   }
   c.globalAlpha = 1;
 }
 
-/** A car's odometer: each wheel only turns while the one to its right rolls from 9 to 0. */
-function odometer(c: CanvasRenderingContext2D, v: number, x: number, y: number, H: number) {
-  const n = Math.max(5, String(Math.floor(v)).length), W = H * 0.64, g = H * 0.055;
-  c.save(); c.font = `600 ${H * 0.72}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-  for (let i = 0; i <= n; i++) {
-    const tenth = i === n, place = 10 ** (n - 1 - i), cx = x + i * (W + g) + (tenth ? g : 0);
-    const val = tenth ? v * 10 : v / place, base = Math.floor(val + 1e-9), frac = val - base;
-    const roll = tenth ? frac : clamp((frac * place - (place - 0.1)) / 0.1, 0, 1), d = base % 10;
-    c.save(); c.beginPath(); c.roundRect(cx, y, W, H, H * 0.07); c.clip();
-    c.fillStyle = tenth ? '#f4f7f8' : '#0c1a22'; c.fillRect(cx, y, W, H); c.fillStyle = tenth ? '#0c1a22' : '#fff';
-    c.fillText(String(d), cx + W / 2, y + H * 0.76 - roll * H); c.fillText(String((d + 1) % 10), cx + W / 2, y + H * 1.76 - roll * H);
-    const sh = c.createLinearGradient(0, y, 0, y + H); sh.addColorStop(0, 'rgba(0,0,0,.42)'); sh.addColorStop(0.3, 'rgba(0,0,0,0)'); sh.addColorStop(0.7, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.42)'); c.fillStyle = sh; c.fillRect(cx, y, W, H);
-    c.restore();
+/** The big distance. Digits roll like a car's odometer: each turns only as the one to its right passes 9. */
+function counter(c: C, v: number, x: number, y: number, size: number) {
+  const text = num(Math.floor(v)); c.save(); c.font = `700 ${size}px ${FONT}`;
+  const dw = c.measureText('0').width * 1.02, sep = c.measureText(',').width; c.font = `650 ${size * 0.5}px ${FONT}`; const unit = c.measureText('km').width;
+  const width = [...text].reduce((n, ch) => n + (ch === ',' ? sep : dw), 0) + size * 0.16 + unit; let cx = x - width / 2, place = 10 ** (text.replace(/,/g, '').length - 1);
+  c.textAlign = 'left'; c.fillText('km', cx + width - unit, y); c.font = `700 ${size}px ${FONT}`; c.textAlign = 'center';
+  for (const ch of text) {
+    if (ch === ',') { c.fillText(',', cx + sep / 2, y); cx += sep; continue; }
+    const val = v / place, d = Math.floor(val + 1e-9) % 10, frac = val - Math.floor(val + 1e-9), roll = clamp((frac * place - (place - 1)) / 1, 0, 1), turn = place === 1 ? frac : roll;
+    c.save(); c.beginPath(); c.rect(cx - dw * 0.1, y - size * 0.84, dw * 1.2, size * 0.98); c.clip();
+    c.fillText(String(d), cx + dw / 2, y - turn * size); if (turn > 0) c.fillText(String((d + 1) % 10), cx + dw / 2, y + size - turn * size);
+    c.restore(); cx += dw; place /= 10;
   }
-  c.textAlign = 'left'; c.fillStyle = '#fff'; c.font = `500 ${H * 0.46}px ${FONT}`; c.fillText('km', x + (n + 1) * (W + g) + g * 3, y + H * 0.76); c.restore();
+  c.restore();
 }

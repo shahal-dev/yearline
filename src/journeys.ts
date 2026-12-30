@@ -3,7 +3,7 @@ import type { Leg, Timeline } from './timeline.ts';
 
 export interface Stop { at: LngLat; name: string; km: number; arrive: number; leave: number }
 export interface Step { kind: 'travel' | 'stay'; legs: Leg[]; stop?: Stop; homeward?: boolean }
-export interface Journey { id: number; legs: Leg[]; steps: Step[]; far: Stop; farKm: number; km: number; start: number; end: number; score: number }
+export interface Journey { id: number; title?: string; legs: Leg[]; steps: Step[]; far: Stop; farKm: number; km: number; start: number; end: number; score: number }
 export interface Year { home: LngLat; homeName: string; journeys: Journey[]; local: Leg[]; order: (Journey | Leg[])[] ; legs: Leg[] }
 
 const NEAR_HOME = 15, AWAY = 35;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { makeFilm } from '../src/film.ts';
 import { km } from '../src/geo.ts';
 import { findJourneys } from '../src/journeys.ts';
 import { build, emptyRaw, pickYear, point, readFile, rideOf, wall, years } from '../src/timeline.ts';
@@ -55,4 +56,14 @@ test('rejects other JSON', () => assert.throws(() => load({ hello: 1 }), /not-ti
 test('picks the vehicle from Google’s label', () => {
   assert.equal(rideOf('IN_BUS', 'road'), 'bus'); assert.equal(rideOf('in passenger vehicle', 'road'), 'car'); assert.equal(rideOf('MOTORCYCLING', 'road'), 'motorcycle');
   const rides = new Set(load(android).legs.map((l) => l.ride)); for (const r of ['plane', 'train', 'bus', 'car'] as const) assert.ok(rides.has(r), r);
+});
+test('places are only named once you have been there, and custom journey names are used', () => {
+  const y = findJourneys(pickYear(load(android), 2026)); y.homeName = 'Home'; y.journeys.forEach((j) => { j.far.name = `far${j.id}`; j.steps.forEach((s, i) => s.stop && s.stop !== j.far && (s.stop.name = `stop${j.id}-${i}`)); }); y.journeys[2].title = 'Himalaya Expedition';
+  const f = makeFilm(y, 2026, { w: 540, h: 960 }, 120);
+  assert.ok(f.beats.some((b) => b.title === 'Himalaya Expedition'));
+  for (const l of f.labels) {
+    assert.ok(Number.isFinite(l.t0) && Number.isFinite(l.t1), l.name);
+    const j = y.journeys.find((q) => l.name === `far${q.id}`), beats = f.beats.filter((b) => b.journey === j);
+    if (j && l.t0 < f.endAt - 1) assert.ok(l.t0 >= beats[0].t0 - 0.5 && l.t1 <= beats.at(-1)!.t0 + beats.at(-1)!.dur + 0.5, l.name);
+  }
 });

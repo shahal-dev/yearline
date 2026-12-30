@@ -45,10 +45,10 @@ Sentinel-2 cloudless 2024 by EOX is free for non-commercial use with credit (CC 
 | `src/journeys.ts` | Finds home, splits the year into journeys and everyday travel |
 | `src/film.ts` | Decides the shots, pacing, camera path and colours |
 | `src/mapview.ts` | Map style and thin lines |
-| `src/hud.ts` | Odometer, date, signs, month strip, closing card |
+| `src/hud.ts` | Distance, date, journey names, place names, month strip, closing totals |
 | `src/vehicles.ts` | Plane, car, bus, train, motorcycle, bike and boat drawings |
 | `src/music.ts` | Built-in songs, looping and fading |
 | `src/roads.ts` | Optional road tracing |
-| `src/save.ts` | Renders the MP4 frame by frame |
+| `src/save.ts` | Renders the MP4 frame by frame; video quality is set here |
 
 `public/sample-year.json` is an invented traveller, made by `scripts/make-sample.mjs`.
