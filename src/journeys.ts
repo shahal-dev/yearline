@@ -3,7 +3,7 @@ import type { Leg, Timeline } from './timeline.ts';
 
 export interface Stop { at: LngLat; name: string; km: number; arrive: number; leave: number }
 export interface Step { kind: 'travel' | 'stay'; legs: Leg[]; stop?: Stop; homeward?: boolean }
-export interface Journey { id: number; title?: string; legs: Leg[]; steps: Step[]; far: Stop; farKm: number; km: number; start: number; end: number; score: number }
+export interface Journey { id: number; title?: string; legs: Leg[]; steps: Step[]; /** where you went: the place you stayed */ far: Stop; /** the most distant stop */ edge: Stop; farKm: number; km: number; start: number; end: number; score: number }
 export interface Year { home: LngLat; homeName: string; journeys: Journey[]; local: Leg[]; order: (Journey | Leg[])[] ; legs: Leg[] }
 
 const NEAR_HOME = 15, AWAY = 35;
@@ -20,7 +20,7 @@ export function findHome(tl: Timeline): LngLat {
     for (let t = v.start; t < v.end; t += 3600e3) { const h = new Date(t).getUTCHours(); if (h >= 22 || h < 6) night++; }
     add(v.at, (night + 0.1) * (v.home ? 1.5 : 1));
   }
-  if (!cells.size) tl.legs.forEach((l, i) => add(l.pts[0], Math.max(0.1, i ? Math.min(14, (l.start - tl.legs[i - 1].end) / 3600e3) : 1)));
+  if (!cells.size) tl.legs.forEach((l, i) => add(l.pts[0], Math.max(0.1, i ? Math.min(14, (l.u0 - tl.legs[i - 1].u1) / 3600e3) : 1)));
   const best = [...cells.values()].sort((a, b) => b.w - a.w)[0];
   return best ? [best.x / best.n, best.y / best.n] : [0, 0];
 }
@@ -42,6 +42,13 @@ export function findJourneys(tl: Timeline): Year {
   }
   closeTrip();
   if (calm.length) order.push(calm);
+  // Somewhere you go again and again for the day is a commute, not a journey
+  const commute = new Set(journeys.filter((j) => { const day = (q: Journey) => q.end - q.start < 864e5 && km(q.far.at, j.far.at) < 15; return day(j) && journeys.filter(day).length >= 10; }));
+  if (commute.size) {
+    const flat = order.splice(0).map((o) => (!Array.isArray(o) && commute.has(o) ? o.legs : o));
+    for (const o of flat) { const last = order.at(-1); if (Array.isArray(o) && Array.isArray(last)) last.push(...o); else order.push(Array.isArray(o) ? [...o] : o); }
+    const keep = journeys.filter((j) => !commute.has(j)); journeys.splice(0, Infinity, ...keep); keep.forEach((j, i) => (j.id = i + 1));
+  }
   for (const o of order) if (Array.isArray(o)) local.push(...o);
   journeys.forEach((j, i) => {
     const seen = journeys.slice(0, i).some((q) => km(q.far.at, j.far.at) < 25);
@@ -54,27 +61,30 @@ function makeJourney(legs: Leg[], home: LngLat, id: number): Journey {
   let farKm = 0;
   for (const l of legs) for (const p of l.pts) farKm = Math.max(farKm, km(p, home));
   const cut = Math.max(25, Math.min(120, farKm * 0.15));
-  const steps: Step[] = []; let run = 0, far: Stop | undefined, farStop = -1;
+  const steps: Step[] = []; let run = 0; const stops: { s: Stop; d: number }[] = [];
   const isLong = (l: Leg) => l.mode === 'gap' || l.mode === 'air' || l.km >= cut;
   legs.forEach((l, i) => {
     const last = steps.at(-1), next = legs[i + 1], endAt = l.pts.at(-1)!;
     run += l.km;
     if (isLong(l)) {
       if (last?.kind === 'travel') last.legs.push(l); else steps.push({ kind: 'travel', legs: [l] });
-      const stop: Stop = { at: endAt, name: '', km: run, arrive: l.end, leave: next?.start ?? l.end };
+      const stop: Stop = { at: endAt, name: '', km: run, arrive: l.u1, leave: next?.u0 ?? l.u1 };
       const d = km(endAt, home);
-      if (d > farStop && d > NEAR_HOME) { farStop = d; far = stop; }
-      if (next && d > NEAR_HOME && (!isLong(next) || next.start - l.end > 90 * 60e3)) steps.push({ kind: 'stay', legs: [], stop });
-    } else if (last?.kind === 'stay') { last.legs.push(l); last.stop!.leave = next?.start ?? l.end; }
+      if (d > NEAR_HOME) stops.push({ s: stop, d });
+      if (next && d > NEAR_HOME && (!isLong(next) || next.u0 - l.u1 > 90 * 60e3)) steps.push({ kind: 'stay', legs: [], stop });
+    } else if (last?.kind === 'stay') { last.legs.push(l); last.stop!.leave = next?.u0 ?? l.u1; }
     else if (last) last.legs.push(l);
     else steps.push({ kind: 'travel', legs: [l] });
   });
   const end = steps.at(-1)!;
   if (end.kind === 'travel' && km(end.legs.at(-1)!.pts.at(-1)!, home) < NEAR_HOME) end.homeward = true;
+  // A layover isn't a destination: distance counts in full only after about half a day there
+  const best = (score: (q: { s: Stop; d: number }) => number) => stops.reduce<{ s: Stop; d: number } | undefined>((a, b) => (!a || score(b) > score(a) ? b : a), undefined)?.s;
+  let far = best(({ s, d }) => d * (0.15 + 0.85 * Math.min(1, (s.leave - s.arrive) / (10 * 3600e3)))), edge = best(({ d }) => d);
   if (!far) { // a round trip in one go: its turning point is the destination
-    let at = home, best = 0, when = legs[0].start;
-    for (const l of legs) for (const p of l.pts) if (km(p, home) > best) { best = km(p, home); at = p; when = l.end; }
+    let at = home, most = 0, when = legs[0].u0;
+    for (const l of legs) for (const p of l.pts) if (km(p, home) > most) { most = km(p, home); at = p; when = l.u1; }
     far = { at, name: '', km: run / 2, arrive: when, leave: when };
   }
-  return { id, legs, steps, far, farKm, km: run, start: legs[0].start, end: legs.at(-1)!.end, score: 0 };
+  return { id, legs, steps, far, edge: edge ?? far, farKm, km: run, start: legs[0].start, end: legs.at(-1)!.end, score: 0 };
 }

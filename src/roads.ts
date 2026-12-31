@@ -28,7 +28,7 @@ function thin(p: LngLat[], n: number): LngLat[] {
 async function ask(kind: 'match' | 'route', p: LngLat[], signal?: AbortSignal): Promise<Found | null> {
   const c = p.map((q) => `${near(q[0], 0).toFixed(5)},${q[1].toFixed(5)}`).join(';');
   const extra = kind === 'match' ? `&gaps=ignore&tidy=true&radiuses=${p.map(() => 25).join(';')}` : '&continue_straight=false';
-  const r = await fetch(`${HOST}/${kind}/v1/driving/${c}?overview=full&geometries=geojson${extra}`, { signal });
+  const r = await fetch(`${HOST}/${kind}/v1/driving/${c}?overview=full&geometries=geojson${extra}`, { signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal });
   if (r.status === 429) throw new Error('busy');
   const j = await r.json(), found = j.matchings ?? j.routes;
   if (j.code !== 'Ok' || !found?.length) return null;

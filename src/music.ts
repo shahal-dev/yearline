@@ -9,7 +9,8 @@ export const TRACKS: Track[] = [
 export const trackUrl = (id: string) => `/music/${id}.mp3`;
 
 export async function decode(data: ArrayBuffer): Promise<AudioBuffer> {
-  return new OfflineAudioContext(2, 1, 48000).decodeAudioData(data);
+  // some browsers never answer for a format they can't read
+  return Promise.race([new OfflineAudioContext(2, 1, 48000).decodeAudioData(data), new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 25000))]);
 }
 
 /** Fit a song to the film: loop with a crossfade if it is short, and fade out with the closing card. */

@@ -12,6 +12,11 @@ export const SHAPES = { wide: { w: 960, h: 540, name: 'Landscape' }, tall: { w: 
 const LOOK = { avc: new Quality({ quantizer: 28, bitrate: 10e6 }), hevc: new Quality({ quantizer: 28, bitrate: 6.5e6 }), vp9: new Quality({ bitrate: 7e6 }) };
 export const canEncodeSmallest = (shape: keyof typeof SHAPES) => canEncodeVideo('hevc', { width: SHAPES[shape].w * 2, height: SHAPES[shape].h * 2, quality: LOOK.hevc }).catch(() => false);
 
+export async function canSave(shape: keyof typeof SHAPES) {
+  const size = { width: SHAPES[shape].w * 2, height: SHAPES[shape].h * 2 };
+  return 'VideoEncoder' in window && ((await canEncodeVideo('avc', size)) || (await canEncodeVideo('vp9', size)));
+}
+
 /** Render frame by frame rather than filming the screen, so a slow laptop still makes a smooth video. */
 export async function saveVideo(src: Film, target: number, by: ColorBy, shape: keyof typeof SHAPES, tick: (f: number) => void, signal: AbortSignal, fps = 30, range?: [number, number], song?: AudioBuffer | null, smallest = false): Promise<{ blob: Blob; ext: string } | null> {
   const { w, h } = SHAPES[shape], R = 2, size = { width: w * R, height: h * R };
@@ -39,6 +44,7 @@ export async function saveVideo(src: Film, target: number, by: ColorBy, shape: k
     const a = Math.floor(from * fps), b = Math.ceil(to * fps);
     for (let i = a; i < b; i++) {
       if (signal.aborted) { await output.cancel(); return null; }
+      while (document.hidden && !signal.aborted) await new Promise((r) => setTimeout(r, 300)); // hidden tabs don't draw: wait
       const t = i / fps; view.warm(t + 1); view.warm(t + 2.5);
       await view.seek(t); view.map.redraw(); await view.settled(i === a ? 20000 : 10000); view.map.redraw();
       drawHud(hc, w, h, film, t, view.map, by, true);

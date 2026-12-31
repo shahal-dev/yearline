@@ -11,9 +11,9 @@ const tiles = new Map<string, Promise<Place[]>>();
 function tile(z: number, x: number, y: number): Promise<Place[]> {
   const k = `${z}/${x}/${y}`;
   if (!tiles.has(k)) tiles.set(k, (async () => {
-    template ??= fetch('https://tiles.openfreemap.org/planet').then((r) => r.json()).then((j) => j.tiles[0]);
+    template ??= fetch('https://tiles.openfreemap.org/planet', { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).then((j) => j.tiles[0]).catch((e) => { template = undefined; throw e; });
     const url = (await template).replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`);
-    const layer = new VectorTile(new PbfReader(new Uint8Array(await (await fetch(url)).arrayBuffer()))).layers.place;
+    const layer = new VectorTile(new PbfReader(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(8000) })).arrayBuffer()))).layers.place;
     const out: Place[] = [];
     for (let i = 0; i < (layer?.length ?? 0); i++) {
       const f = layer.feature(i), p = f.properties, reach = REACH[String(p.class)];
@@ -21,7 +21,7 @@ function tile(z: number, x: number, y: number): Promise<Place[]> {
       if (reach && name) out.push({ name, reach, at: (f.toGeoJSON(x, y, z).geometry as any).coordinates });
     }
     return out;
-  })().catch(() => []));
+  })().catch(() => { tiles.delete(k); return []; })); // try again next time
   return tiles.get(k)!;
 }
 
@@ -40,7 +40,7 @@ export async function placeName(p: LngLat): Promise<string> {
 
 export async function namePlaces(y: Year) {
   y.homeName = await placeName(y.home);
-  const stops = new Set(y.journeys.flatMap((j) => [j.far, ...j.steps.flatMap((s) => (s.stop ? [s.stop] : []))]));
+  const stops = new Set(y.journeys.flatMap((j) => [j.far, j.edge, ...j.steps.flatMap((s) => (s.stop ? [s.stop] : []))]));
   const list = [...stops]; let i = 0;
   await Promise.all(Array.from({ length: 4 }, async () => { while (i < list.length) { const s = list[i++]; s.name = await placeName(s.at); } }));
 }

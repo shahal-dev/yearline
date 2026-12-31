@@ -1,4 +1,4 @@
-import type { Map as GL } from 'maplibre-gl';
+import { LngLat, type Map as GL } from 'maplibre-gl';
 import { AUTHOR, LINK, NAME } from './brand.ts';
 import { clamp, smooth } from './geo.ts';
 import { along, MODES, MONTHS, showsVehicle, totals, type Beat, type Film, type Totals } from './film.ts';
@@ -17,6 +17,9 @@ const totalsOf = new WeakMap<Film, Totals>(), captions = new WeakMap<Beat, strin
 const scale = (w: number, h: number) => clamp(Math.min(w / 700, h / 560), 0.72, 1.7) * (w < 480 ? 0.95 : 1);
 export const stripBox = (w: number, h: number) => { const s = scale(w, h), m = 24 * s; return { x: m, y: h - m - 6 * s, w: w - 2 * m, s }; };
 
+/** Baseline of the lowest caption line when nothing is in the way */
+export const captionLine = (w: number, h: number) => { const q = stripBox(w, h); return q.y - (h > w ? h * 0.05 : 27 * q.s); };
+
 /** "15 to 18 January", or "30 January to 2 February" */
 export function dates(a: number, b: number): string {
   const p = new Date(a), q = new Date(b);
@@ -29,7 +32,7 @@ function caption(b: Beat): string {
   const by = new Map<string, number>(); let hole = false;
   for (const l of j.legs) { const n = WORD[l.ride]; if (n) by.set(n, (by.get(n) ?? 0) + l.km); if (l.mode === 'gap') hole = true; }
   const r = [...by].filter(([, d]) => d > j.km * 0.03).sort((x, y) => y[1] - x[1]).map(([n]) => n), how = r.length > 1 ? `${r.slice(0, -1).join(', ')} and ${r.at(-1)}` : r[0];
-  return `${dates(j.start, j.end)}${how ? `, by ${how}` : ''}${hole ? ', part not recorded' : ''}`;
+  return `${dates(j.start, j.end)}${how ? `, by ${how}` : ''}${hole ? ', part estimated' : ''}`;
 }
 
 /** Everything that isn't the map is painted here, so the saved video matches the screen exactly.
@@ -42,7 +45,7 @@ export function drawHud(c: C, w: number, h: number, film: Film, t: number, map: 
   const line = (text: string, x: number, y: number, size: number, wt: number, max = w - 2 * pad) => { font(size, wt); const m = c.measureText(text).width; if (m > max) font((size * max) / m, wt); c.fillText(text, x, y); };
   c.clearRect(0, 0, w, h); c.textBaseline = 'alphabetic'; c.textAlign = 'left'; glow(false);
   const shade = (y0: number, y1: number, a: number) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, `rgba(3,16,26,${a})`); g.addColorStop(1, 'rgba(3,16,26,0)'); c.fillStyle = g; c.fillRect(0, Math.min(y0, y1), w, Math.abs(y1 - y0)); };
-  const cap = q.y - (tall ? h * 0.05 : 27 * s) - room.bottom; // baseline of the lowest caption line
+  const cap = captionLine(w, h) - room.bottom;
   const top = (tall ? h * 0.075 : 14 * s) + room.top;
   shade(h, cap - 130 * k, 0.8); shade(0, top + 120 * k, 0.62 * (1 - open));
   const total = totalsOf.get(film) ?? totalsOf.set(film, totals(film.year)).get(film)!;
@@ -53,11 +56,15 @@ export function drawHud(c: C, w: number, h: number, film: Film, t: number, map: 
     glow(false); c.textAlign = 'left'; c.globalAlpha = 1;
   }
 
+  // On the globe, skip anything round the far side
+  const hidden = (at: [number, number]) => { const f = (map as any).transform?.isLocationOccluded; return typeof f === 'function' && map.getZoom() < 6 && !!f.call((map as any).transform, new LngLat(at[0], at[1])); };
+
   // Vehicles ride at the tip of the line, turned the way it runs on screen
   for (const i of film.items) {
     if (i.t0 >= t || i.t1 <= t || !showsVehicle(i)) continue;
     const d = film.head(i, t) * i.len, at = along(i.leg.pts, i.cum, d), perPx = (40075 * Math.cos((at[1] * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
     const a = map.project(along(i.leg.pts, i.cum, Math.max(0, d - perPx * 14 * s))), b = map.project(along(i.leg.pts, i.cum, Math.min(i.len, d + perPx * 8 * s))), p = map.project(at);
+    if (hidden(at)) continue;
     const grow = smooth(i.t0, i.t0 + 0.25, t) * (1 - smooth(i.t1 - 0.2, i.t1, t));
     drawVehicle(c, i.leg.ride, p.x, p.y, Math.atan2(b.x - a.x, a.y - b.y), (i.leg.ride === 'plane' ? 46 : 31) * s * (0.4 + 0.6 * grow), i.color[by]);
   }
@@ -67,7 +74,7 @@ export function drawHud(c: C, w: number, h: number, film: Film, t: number, map: 
   const clash = (r: Rect) => taken.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
   const named = new Set<string>(), size = 17 * k;
   for (const g of film.labels) {
-    const a = smooth(g.t0, g.t0 + 0.35, t) * (1 - smooth(g.t1 - 0.3, g.t1, t)); if (a <= 0 || named.has(g.name)) continue;
+    const a = smooth(g.t0, g.t0 + 0.35, t) * (1 - smooth(g.t1 - 0.3, g.t1, t)); if (a <= 0 || named.has(g.name) || hidden(g.at)) continue;
     const p = map.project(g.at); if (p.x < 0 || p.x > w || p.y < 0 || p.y > h) continue;
     font(size, 650); const tw = c.measureText(g.name).width, gap = 11 * k;
     // above first, so labels hold still while the camera moves; other sides only once it has settled

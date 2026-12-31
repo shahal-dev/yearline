@@ -18,7 +18,7 @@ export interface Film {
 export const MONTHS = ['#6fb7ff', '#56dcff', '#45eec2', '#7bee6c', '#c9f051', '#ffe34f', '#ffbb3f', '#ff8d48', '#ff6666', '#ff66ab', '#dc7dff', '#9d90ff'];
 export const MODES: Record<Mode, { color: string; name: string }> = {
   road: { color: '#ffc83d', name: 'Road' }, rail: { color: '#ff6f91', name: 'Rail' }, air: { color: '#7cd4ff', name: 'Air' },
-  foot: { color: '#8df07a', name: 'On foot' }, cycle: { color: '#45eec2', name: 'Cycle' }, water: { color: '#9d90ff', name: 'Water' }, gap: { color: '#ffffff', name: 'Not recorded' },
+  foot: { color: '#8df07a', name: 'On foot' }, cycle: { color: '#45eec2', name: 'Cycle' }, water: { color: '#9d90ff', name: 'Water' }, gap: { color: '#ffffff', name: 'Estimated' },
 };
 const TRIPS = ['#ffbb3f', '#56dcff', '#ff66ab', '#7bee6c', '#dc7dff', '#ff8d48', '#45eec2', '#ffe34f', '#6fb7ff', '#ff6666', '#c9f051', '#9d90ff'];
 const MAXZ = 13.4;
@@ -153,7 +153,10 @@ export function makeFilm(year: Year, yearNo: number, box: Box, target: number): 
   const last = portrait ? fit(all, 14, { w: 0.78, h: 0.44, dy: 0, tilt: 0 }) : fit(all, 14, { w: 0.7, h: 0.43, dy: -0.045, tilt: 0 });
   const end = push({ kind: 'end', dur: 6.5, title: '', cam: (u) => ({ ...last, z: last.z + 0.05 * u }) });
   labels.push({ at: home, name: homeName, color: ['#fff', '#fff', '#fff'], t0: end.t0 - 0.6, t1: end.t0 + 1e6 });
-  for (const j of [...year.journeys].sort((a, b) => b.farKm - a.farKm)) labels.push({ at: j.far.at, name: j.far.name, color: colorOf(j.legs[0], j), t0: end.t0 - 0.6, t1: end.t0 + 1e6 });
+  const close = (j: Journey, s: { at: LngLat; name: string }) => labels.push({ at: s.at, name: s.name, color: colorOf(j.legs[0], j), t0: end.t0 - 0.6, t1: end.t0 + 1e6 });
+  const byFar = [...year.journeys].sort((a, b) => b.farKm - a.farKm);
+  for (const j of byFar) close(j, j.far);
+  for (const j of byFar) for (const s of j.steps) if (s.stop && s.stop.leave - s.stop.arrive > 8 * 3600e3) close(j, s.stop); // then overnight stops, where there is room
 
   for (const l of labels) if (l.t1 === Infinity) l.t1 = end.t0;
 
@@ -218,8 +221,8 @@ export const showsVehicle = (i: Item) => hasVehicle(i.leg.ride) && (i.beat.kind 
 export interface Totals { first: number; last: number; flights: number; km: number; journeys: number; farName: string; farKm: number; places: number; days: number; modes: { mode: Mode; km: number }[]; bestDay: { date: number; km: number } }
 export function totals(y: Year): Totals {
   const modes = new Map<Mode, number>(), days = new Map<number, number>();
-  for (const l of y.legs) { if (l.mode === 'gap') continue; modes.set(l.mode, (modes.get(l.mode) ?? 0) + l.km); const d = Math.floor(l.start / 864e5); days.set(d, (days.get(d) ?? 0) + l.km); }
+  for (const l of y.legs) { modes.set(l.mode, (modes.get(l.mode) ?? 0) + l.km); const d = Math.floor(l.start / 864e5); days.set(d, (days.get(d) ?? 0) + l.km); }
   const far = [...y.journeys].sort((a, b) => b.farKm - a.farKm)[0], best = [...days].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
   const names = new Set(y.journeys.flatMap((j) => [j.far.name, ...j.steps.flatMap((s) => (s.stop ? [s.stop.name] : []))]));
-  return { first: y.legs[0]?.start ?? 0, last: y.legs.at(-1)?.start ?? 0, flights: y.legs.filter((l) => l.mode === 'air').length, km: [...modes.values()].reduce((a, b) => a + b, 0), journeys: y.journeys.length, farName: far?.far.name ?? y.homeName, farKm: far?.farKm ?? 0, places: names.size, days: days.size, modes: [...modes].map(([mode, d]) => ({ mode, km: d })).sort((a, b) => b.km - a.km), bestDay: { date: best[0] * 864e5, km: best[1] } };
+  return { first: y.legs[0]?.start ?? 0, last: y.legs.at(-1)?.start ?? 0, flights: y.legs.filter((l) => l.mode === 'air').length, km: [...modes.values()].reduce((a, b) => a + b, 0), journeys: y.journeys.length, farName: far?.edge.name ?? y.homeName, farKm: far?.farKm ?? 0, places: names.size, days: days.size, modes: [...modes].map(([mode, d]) => ({ mode, km: d })).sort((a, b) => b.km - a.km), bestDay: { date: best[0] * 864e5, km: best[1] } };
 }

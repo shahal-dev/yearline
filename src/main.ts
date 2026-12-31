@@ -1,18 +1,18 @@
 import '@fontsource-variable/overpass';
 import './style.css';
 import { makeFilm, nameOf, type Film } from './film.ts';
-import { dates, drawHud, stripBox } from './hud.ts';
+import { captionLine, dates, drawHud, stripBox } from './hud.ts';
 import { findJourneys, type Journey, type Year } from './journeys.ts';
 import { CREDIT, MapView, type ColorBy } from './mapview.ts';
 import { namePlaces } from './places.ts';
 import { roadPlan, traceRoads } from './roads.ts';
 import { decode, TRACKS, trackUrl } from './music.ts';
-import { canEncodeSmallest, SHAPES, saveVideo } from './save.ts';
+import { canEncodeSmallest, canSave, SHAPES, saveVideo } from './save.ts';
 import { build, emptyRaw, pickYear, readFile, years, type Timeline } from './timeline.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const stage = $('stage'), hud = $<HTMLCanvasElement>('hud'), ctx = hud.getContext('2d')!, scrub = $<HTMLInputElement>('scrub');
-const view = new MapView($('map'));
+const view = (() => { try { return new MapView($('map')); } catch (e) { $('nomap').hidden = false; throw e; } })();
 const LENGTHS: [string, number][] = [['1 minute', 60], ['2 minutes', 120], ['Every trip in full', 1e9]];
 const ICON = { play: '<svg viewBox="0 0 16 16"><path d="M3 1l11 7-11 7z"/></svg>', pause: '<svg viewBox="0 0 16 16"><path d="M2 1h4v14H2zM10 1h4v14h-4z"/></svg>', again: '<svg viewBox="0 0 16 16"><path d="M8 3V0L3.5 4 8 8V5a4.5 4.5 0 1 1-4.5 4.5h-2A6.5 6.5 0 1 0 8 3z"/></svg>' };
 
@@ -53,8 +53,9 @@ function frame(now: number) {
   void view.seek(t);
   if (ambient) ctx.clearRect(0, 0, hud.width, hud.height); else {
     // slide the text clear of the buttons while they are showing
-    const on = document.body.classList.contains('idle') ? 0 : 1, narrow = stage.clientWidth <= 760; clear += (on - clear) * 0.16;
-    drawHud(ctx, stage.clientWidth, stage.clientHeight, film, t, view.map, by, false, { top: narrow ? 0 : 50 * clear, bottom: narrow ? 142 * clear : 0 });
+    const on = document.body.classList.contains('idle') ? 0 : 1, w = stage.clientWidth, h = stage.clientHeight; clear += (on - clear) * 0.16;
+    const nav = $('controls').getBoundingClientRect(), below = nav.height > 0 && nav.top > h / 2;
+    drawHud(ctx, w, h, film, t, view.map, by, false, { top: below || !nav.height ? 0 : 50 * clear, bottom: below ? Math.max(0, captionLine(w, h) - nav.top + 16) * clear : 0 });
   }
 }
 
@@ -94,7 +95,8 @@ function load(files: File[]) {
 // Journey names are kept in this browser only, keyed by when each journey began
 const NAMES = 'yearline-names';
 const savedNames = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(NAMES) ?? '{}'); } catch { return {}; } };
-function askNames(y: Year, done: string): Promise<void> {
+function askNames(y: Year, done: string): Promise<boolean> {
+  const before = new Map(y.journeys.map((j) => [j, j.title]));
   const big = [...y.journeys].sort((a, b) => b.km - a.km).slice(0, 12).filter((j, i) => i < 3 || j.farKm > 70), rest = y.journeys.filter((j) => !big.includes(j));
   const row = (j: Journey) => {
     const l = document.createElement('label'), n = document.createElement('input'), s = document.createElement('small'); n.type = 'text'; n.maxLength = 40; n.value = j.title ?? ''; n.placeholder = nameOf({ ...j, title: '' }, y.homeName); n.autocomplete = 'off';
@@ -103,8 +105,8 @@ function askNames(y: Year, done: string): Promise<void> {
   $('namelist').replaceChildren(...y.journeys.filter((j) => big.includes(j)).map(row)); $('shortlist').replaceChildren(...rest.map(row)); $('shorter').hidden = !rest.length; $('namesgo').textContent = done; show('names'); $('names').scrollTop = 0;
   return new Promise((ok) => { $('namesform').onsubmit = (e) => {
     e.preventDefault(); const all = savedNames(); for (const j of y.journeys) if (j.title) all[j.start] = j.title; else delete all[j.start];
-    try { localStorage.setItem(NAMES, JSON.stringify(all)); } catch { /* private browsing: names last for this film */ } ok();
-  }; });
+    try { localStorage.setItem(NAMES, JSON.stringify(all)); } catch { /* private browsing: names last for this film */ } ok(true);
+  }; $('namesback').onclick = () => { for (const [j, n] of before) j.title = n; ok(false); }; });
 }
 // The invented sample traveller's trips, by month
 const SAMPLE_NAMES: Record<number, string> = { 0: 'Winter by the sea', 2: 'Tea country', 3: 'Himalaya expedition', 5: 'Monsoon at Kuakata', 7: 'Above the clouds in Sajek', 9: 'North Bengal loop', 10: 'The far north', 11: 'Edge of the Sundarbans' };
@@ -114,7 +116,7 @@ async function make(trace: boolean) {
   const work = (title: string) => { $('worktitle').textContent = title; $('worknote').textContent = ''; $('bar').removeAttribute('value'); show('work'); };
   work('Finding your journeys'); await namePlaces(y); if (id !== ticket) return;
   if (isSample) for (const j of y.journeys) j.title = SAMPLE_NAMES[new Date(j.start).getUTCMonth()];
-  if (!isSample && y.journeys.length) { const old = savedNames(); for (const j of y.journeys) j.title = old[j.start]; await askNames(y, 'Make the film'); if (id !== ticket) return; }
+  if (!isSample && y.journeys.length) { const old = savedNames(); for (const j of y.journeys) j.title = old[j.start]; const go = await askNames(y, 'Make the film'); if (id !== ticket) return; if (!go) return show('setup'); }
   if (trace && plan.length) {
     abort = new AbortController(); work('Tracing your roads'); $('skip').textContent = 'Skip the rest'; $('skip').hidden = false;
     const step = (d: number, n: number) => { $<HTMLProgressElement>('bar').value = d / n; $('worknote').textContent = `${d} of ${n} drives. Your film still plays in date order.`; };
@@ -122,7 +124,7 @@ async function make(trace: boolean) {
     work('Putting it together'); // traced roads change the distances, so measure the journeys again
     const titles = new Map(y.journeys.map((j) => [j.start, j.title])); y = findJourneys(tl); for (const j of y.journeys) j.title = titles.get(j.start); await namePlaces(y); if (id !== ticket) return;
   }
-  year = y; await mount(); ambient = false; t = 0; fillList(); show(null); setPlaying(true); stage.focus();
+  year = y; unsaved = false; $('lastvideo').hidden = true; await mount(); ambient = false; t = 0; fillList(); show(null); setPlaying(true); stage.focus();
 }
 $('make').onclick = () => make($<HTMLInputElement>('trace').checked);
 $('skip').onclick = () => abort?.abort();
@@ -138,7 +140,7 @@ function fillList() {
     a.textContent = j.title || j.far.name; k.textContent = `${Math.round(j.km).toLocaleString('en-GB')} km`; s.textContent = d(j.start) === d(j.end) ? d(j.start) : `${d(j.start)} to ${d(j.end)}`; b.append(a, k, s);
     b.onclick = () => { t = film!.beats.find((q) => q.journey === j)?.t0 ?? film!.timeOfDate(j.start); $('list').hidden = true; $('listbtn').setAttribute('aria-expanded', 'false'); setPlaying(true); }; el.append(b);
   }
-  if (year!.journeys.length) { const r = document.createElement('button'); r.textContent = 'Rename journeys'; r.className = 'rename'; r.onclick = async () => { const at = t; setPlaying(false); await askNames(year!, 'Done'); await mount(); fillList(); t = at; show(null); }; el.append(r); }
+  if (year!.journeys.length) { const r = document.createElement('button'); r.textContent = 'Rename journeys'; r.className = 'rename'; r.onclick = async () => { const at = t; setPlaying(false); if (await askNames(year!, 'Done')) { await mount(); fillList(); } t = at; show(null); }; el.append(r); }
   if (!year!.journeys.length) { const p = document.createElement('p'); p.textContent = 'No trips beyond 35 km from home this year.'; el.append(p); }
 }
 $('listbtn').onclick = () => { const h = ($('list').hidden = !$('list').hidden); $('listbtn').setAttribute('aria-expanded', String(!h)); wake(); };
@@ -155,15 +157,17 @@ addEventListener('keydown', (e) => {
 });
 
 // Phones block downloads that start by themselves after a long wait, so the finished video waits here for a tap
-let debugRange: [number, number] | undefined, readyUrl = '';
+let debugRange: [number, number] | undefined, readyUrl = '', unsaved = false;
+addEventListener('beforeunload', (e) => { if (saving || unsaved) e.preventDefault(); });
 function showReady({ blob, ext }: { blob: Blob; ext: string }) {
   URL.revokeObjectURL(readyUrl); readyUrl = URL.createObjectURL(blob);
   const name = `yearline-${yearNo}.${ext}`, file = new File([blob], name, { type: blob.type }), link = $<HTMLAnchorElement>('keep'), film = $<HTMLVideoElement>('preview');
   film.src = readyUrl; link.href = readyUrl; link.download = name; link.textContent = 'Save to this device';
-  $('readynote').textContent = `${name}, ${blob.size < 1e6 ? '1' : Math.round(blob.size / 1e6)} MB`; $('keephelp').textContent = 'It isn’t saved yet. If you leave this page without saving, you’ll need to render it again.';
+  $('readynote').textContent = `${name}, ${blob.size < 1e6 ? '1' : Math.round(blob.size / 1e6)} MB`; $('keephelp').textContent = 'It isn’t saved yet. Leaving this page or making a new film discards it.';
   $('share').hidden = !navigator.canShare?.({ files: [file] });
-  $('share').onclick = () => navigator.share({ files: [file] }).catch((e) => { if (e.name !== 'AbortError') $('keephelp').textContent = 'Sharing didn’t work here. Save the video, then share it from your gallery.'; });
-  link.onclick = () => { link.textContent = 'Save again'; $('keephelp').textContent = 'Saving to your downloads folder. On a phone, look in Files or your gallery.'; };
+  $('share').onclick = () => navigator.share({ files: [file] }).then(() => { unsaved = false; }).catch((e) => { if (e.name !== 'AbortError') $('keephelp').textContent = 'Sharing didn’t work here. Save the video, then share it from your gallery.'; });
+  unsaved = true; $('lastvideo').hidden = false;
+  link.onclick = () => { unsaved = false; link.textContent = 'Save again'; $('keephelp').textContent = 'Saving to your downloads folder. On a phone, look in Files or your gallery.'; };
   show('ready'); $('ready').scrollTop = 0;
 }
 $('readyback').onclick = () => { $<HTMLVideoElement>('preview').pause(); show(null); };
@@ -206,24 +210,28 @@ if ('VideoEncoder' in window) void canEncodeSmallest('wide').then((ok) => ($('fi
 $('save').onclick = () => { setPlaying(false); $<HTMLDialogElement>('savebox').returnValue = ''; $<HTMLDialogElement>('savebox').showModal(); };
 $('savebox').addEventListener('close', async () => {
   hush();
+  if ($<HTMLDialogElement>('savebox').returnValue === 'last') return show('ready');
   if ($<HTMLDialogElement>('savebox').returnValue !== 'go' || !film) return;
   const shape = document.querySelector<HTMLInputElement>('input[name=shape]:checked')!.value as keyof typeof SHAPES;
   const pick = document.querySelector<HTMLInputElement>('input[name=song]:checked')!.value;
   abort = new AbortController(); $('worktitle').textContent = 'Saving your video'; $('skip').textContent = 'Cancel'; $('skip').hidden = false; $('bar').setAttribute('value', '0'); $('worknote').textContent = 'Loading the map'; show('work');
   const t0 = Date.now(); let note = '', finished: { blob: Blob; ext: string } | null = null;
   // a phone that goes to sleep stops rendering
-  const awake = await navigator.wakeLock?.request('screen').catch(() => null); saving = true;
+  let awake: WakeLockSentinel | null | undefined; saving = true;
+  const stayAwake = async () => { if (!document.hidden) awake = await navigator.wakeLock?.request('screen').catch(() => null); };
+  await stayAwake(); document.addEventListener('visibilitychange', stayAwake); // the browser drops the lock whenever you switch apps
   try {
-    let song: AudioBuffer | null = null;
-    if (pick !== 'none') { try { song = pick === 'own' ? own : await decode(await (await fetch(trackUrl(pick))).arrayBuffer()); } catch { throw new Error('music'); } }
-    const r = await saveVideo(film, length, by, shape, (f) => { $<HTMLProgressElement>('bar').value = f; const left = ((Date.now() - t0) / f) * (1 - f) / 60e3; $('worknote').textContent = f > 0.03 ? `${Math.round(f * 100)}%, about ${Math.max(1, Math.ceil(left))} min left` : 'Starting'; }, abort.signal, 30, debugRange, song, document.querySelector<HTMLInputElement>('input[name=file][value=small]')!.checked);
+    if (!(await canSave(shape))) throw new Error('no-encoder');
+    let song: AudioBuffer | null = null; const cancelled = new Promise<null>((ok) => abort!.signal.addEventListener('abort', () => ok(null)));
+    if (pick !== 'none') { try { song = pick === 'own' ? own : await Promise.race([cancelled, fetch(trackUrl(pick), { signal: abort.signal }).then((r) => r.arrayBuffer()).then(decode)]); } catch { if (!abort.signal.aborted) throw new Error('music'); } }
+    const r = abort.signal.aborted ? null : await saveVideo(film, length, by, shape, (f) => { $<HTMLProgressElement>('bar').value = f; const left = ((Date.now() - t0) / f) * (1 - f) / 60e3; $('worknote').textContent = f > 0.03 ? `${Math.round(f * 100)}%, about ${Math.max(1, Math.ceil(left))} min left` : 'Starting'; }, abort.signal, 30, debugRange, song, document.querySelector<HTMLInputElement>('input[name=file][value=small]')!.checked);
     if (r) finished = r;
   } catch (x) { note = (x as Error).message === 'music' ? 'The music didn’t load. Check your connection, or save without music.' : (x as Error).message === 'no-encoder' ? 'This browser can’t make video files. Open Yearline in a current version of Chrome, Edge or Safari.' : 'The video stopped before it finished. Close other heavy tabs and try again.'; console.error(x); }
-  abort = null; saving = false; void awake?.release(); if (finished) return showReady(finished); if (note) { $('worktitle').textContent = 'Video not saved'; $('worknote').textContent = note; $('bar').setAttribute('value', '0'); $('skip').textContent = 'Back to the film'; $('skip').onclick = () => { $('skip').onclick = () => abort?.abort(); show(null); }; } else show(null);
+  abort = null; saving = false; document.removeEventListener('visibilitychange', stayAwake); void awake?.release(); if (finished) return showReady(finished); if (note) { $('worktitle').textContent = 'Video not saved'; $('worknote').textContent = note; $('bar').setAttribute('value', '0'); $('skip').textContent = 'Back to the film'; $('skip').onclick = () => { $('skip').onclick = () => abort?.abort(); show(null); }; } else show(null);
 });
 
 // Behind the start screen: the sample year, finished
 size(); show('start'); requestAnimationFrame(frame);
-sampleData.then(async (tl) => { if (year) return; yearNo = years(tl)[0].year; const y = findJourneys(pickYear(tl, yearNo)); if (year) return; const f = makeFilm(y, yearNo, box(), 60); await view.setFilm(f); if (!year) { film = f; t = f.dur - 0.5; } });
+sampleData.then(async (tl) => { if (ticket) return; const n = years(tl)[0].year, f = makeFilm(findJourneys(pickYear(tl, n)), n, box(), 60); await view.setFilm(f); if (!ticket) { film = f; t = f.dur - 0.5; } });
 void document.fonts.load('600 20px "Overpass Variable"');
 if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { yl: { get film() { return film; }, get t() { return t; }, set t(v: number) { t = v; }, view, saveVideo, setPlaying, pause: (v: boolean) => (saving = v), cut: (r?: [number, number]) => (debugRange = r) } });

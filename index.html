@@ -30,7 +30,7 @@
   <section id="names" class="sheet" hidden>
     <h2>Name your journeys</h2>
     <p>These names appear in the film, like “Winter by the sea”. Leave one blank to use the route. Names are kept only in this browser.</p>
-    <form id="namesform"><div id="namelist"></div><details id="shorter"><summary>Shorter trips</summary><div id="shortlist"></div></details><div class="row"><button class="btn main" id="namesgo">Make the film</button></div></form>
+    <form id="namesform"><div id="namelist"></div><details id="shorter"><summary>Shorter trips</summary><div id="shortlist"></div></details><div class="row"><button class="btn main" id="namesgo">Make the film</button><button type="button" class="btn" id="namesback">Back</button></div></form>
   </section>
   <section id="work" class="sheet" hidden aria-live="polite"><h2 id="worktitle"></h2><progress id="bar" max="1" value="0"></progress><p id="worknote"></p><button class="btn" id="skip"></button></section>
   <section id="ready" class="sheet" hidden>
@@ -72,7 +72,8 @@
     </details>
     <div class="row"><button class="btn main" id="guidepick">Choose Timeline file</button><button class="btn" id="guideclose">Close</button></div>
   </dialog>
-  <dialog id="savebox"><form method="dialog"><h2>Save video</h2><fieldset><legend>Shape</legend><div id="shapes" class="chips"></div></fieldset><fieldset id="filetype" hidden><legend>File</legend><div class="chips"><label><input type="radio" name="file" value="any" checked><span>Plays everywhere</span></label><label><input type="radio" name="file" value="small"><span>Smallest</span></label></div><p class="fine" id="filenote" hidden>Uses HEVC. Some older Windows PCs and phones can’t play it.</p></fieldset><fieldset><legend>Music</legend><div id="songs" class="stack"></div><input id="ownfile" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"><p class="fine" id="ownnote" hidden></p></fieldset><p class="fine">Each frame is rendered in full, so this takes longer than the film itself. Keep this tab open.</p><div class="row"><button class="btn main" value="go">Save video</button><button class="btn" value="">Cancel</button></div></form></dialog>
+  <dialog id="savebox"><form method="dialog"><h2>Save video</h2><button class="btn" id="lastvideo" value="last" hidden>Open the video you just made</button><fieldset><legend>Shape</legend><div id="shapes" class="chips"></div></fieldset><fieldset id="filetype" hidden><legend>File</legend><div class="chips"><label><input type="radio" name="file" value="any" checked><span>Plays everywhere</span></label><label><input type="radio" name="file" value="small"><span>Smallest</span></label></div><p class="fine" id="filenote" hidden>Uses HEVC. Some older Windows PCs and phones can’t play it.</p></fieldset><fieldset><legend>Music</legend><div id="songs" class="stack"></div><input id="ownfile" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"><p class="fine" id="ownnote" hidden></p></fieldset><p class="fine">Each frame is rendered in full, so this takes longer than the film itself. Keep this page open and in front.</p><div class="row"><button class="btn main" value="go">Save video</button><button class="btn" value="">Cancel</button></div></form></dialog>
+  <p id="nomap" class="sheet" role="alert" hidden>Yearline can’t draw its map in this browser. Turn on hardware acceleration in your browser’s settings, or open this page in another browser.</p>
   <footer id="credit"></footer>
   <script type="module" src="/src/main.ts"></script>
 </body>
